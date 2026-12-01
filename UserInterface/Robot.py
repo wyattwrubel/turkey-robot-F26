@@ -69,7 +69,7 @@ class Robot:
         # "real" = hardware expected, "sim" = simulated, "off" = not running in this profile.
         # last_seen is when that source's data last reached the UI; a real source with no
         # data for SOURCE_STALE_S shows as an error on the page.
-        self.sources   = {"gps": "off", "imu": "off", "drivetrain": "off"}
+        self.sources   = {"gps": "off", "imu": "off", "drivetrain": "off", "lidar": "off"}
         self.last_seen = {name: None for name in self.sources}
 
         self.reference_trajectory = []   # full reference path   — N×2 [x, y]

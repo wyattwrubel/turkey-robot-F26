@@ -18,6 +18,7 @@ No outbound publishing — diagnostics is display only.
 """
 
 import math
+import time
 
 import numpy as np
 
@@ -171,6 +172,27 @@ class PanelDiagnostics:
             "state": data.get("State"),
             "dist":  dist,
             "fix":   data.get("Fix"),
+        })
+
+    _lidar_sent = 0.0
+
+    async def Lidar_Receiver(self, data: dict, broadcast_fn) -> None:
+        """
+        LiDAR summaries (Sensors/LidarPublisher.py, 10 Hz) for the page's LIDAR dot. Every one
+        marks the source as alive; the page gets at most two a second.
+          {"Id": "Lidar", "Front_m": ..., "Nearest_m": ..., "Bearing_deg": ..., "Points": ...}
+        """
+        self._robot.mark_seen("lidar")
+        now = time.monotonic()
+        if now - self._lidar_sent < 0.5:
+            return
+        self._lidar_sent = now
+        await broadcast_fn({
+            "type":    "lidar",
+            "front":   data.get("Front_m"),
+            "nearest": data.get("Nearest_m"),
+            "bearing": data.get("Bearing_deg"),
+            "points":  data.get("Points"),
         })
 
     async def Slip_Receiver(self, data: dict) -> None: 

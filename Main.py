@@ -13,6 +13,9 @@ Options:
     --gps sim|real   real GPS receiver (full only; default sim)
     --imu sim|real   real IMU (full only; default sim until the gyro-heading work, W1, lands:
                      today's IMU mode is the magnetometer heading the robot's motors corrupt)
+    --lidar real|sim|off  the Hokuyo LiDAR and its obstacle guard (full and sim only).
+                     Defaults: full off (until the LiDAR is wired; then pass --lidar real),
+                     sim sim. real refuses to start if the sensor doesn't answer.
     --run-for N      stop after N seconds (used by tests/check_profiles.py)
 
 A profile builds only the modules it lists, and every subscription below skips a module the
@@ -36,6 +39,7 @@ from Canine.CanineDriver import CanineDriver
 from DriveTrain.DriveTrainDriver import MotorDriver
 from Sensors.AccelPublisher import IMUDriver
 from Sensors.PositioningPublisher import PositioningDriver
+from Sensors.LidarPublisher import LidarDriver
 from StatePlanner.StatePlannerReceiver import StatePlannerReceiver
 
 from Vision.Vision import VisionObject
@@ -88,10 +92,17 @@ def parse_args(argv=None):
                     help="page served on port 8000: operator UI or the presentation copy")
     ap.add_argument("--gps", choices=("sim", "real"), default="sim")
     ap.add_argument("--imu", choices=("sim", "real"), default="sim")
+    ap.add_argument("--lidar", choices=("real", "sim", "off"), default=None)
     ap.add_argument("--run-for", type=float, default=None, metavar="SECONDS")
     args = ap.parse_args(argv)
     if args.profile != "full" and "real" in (args.gps, args.imu):
         ap.error("--gps real and --imu real only apply to --profile full")
+    if args.lidar is None:
+        args.lidar = {"full": "off", "sim": "sim"}.get(args.profile, "off")
+    if args.lidar != "off" and not PROFILES[args.profile]["drivetrain"]:
+        ap.error("--lidar only applies to profiles with a drivetrain (full, sim)")
+    if args.lidar == "real" and args.profile != "full":
+        ap.error("--lidar real only applies to --profile full")
     return args
 
 
@@ -119,7 +130,8 @@ async def main(args):
         from Vision import config as vcfg
         vcfg.SHOW_CANDIDATES = False
     print(f"[MAIN] Profile '{args.profile}': " + ", ".join(f"{k}={v}" for k, v in p.items())
-          + f", gps={args.gps if p['sensors'] else None}, imu={args.imu if p['sensors'] else None}")
+          + f", gps={args.gps if p['sensors'] else None}, imu={args.imu if p['sensors'] else None}"
+          + f", lidar={args.lidar}")
 
     # ─────────────────────────────────────────────────────────────────────────
     # ASYNC PUBLISHERS
@@ -155,6 +167,7 @@ async def main(args):
     Accelerometer_AccelPublisher_pub = AsyncPublisher("IMU")
 
     Geofence_pub = AsyncPublisher("Geofence")
+    Lidar_pub = AsyncPublisher("Lidar")
 
     # ─────────────────────────────────────────────────────────────────────────
     # SOFTWARE MODULES (only the ones this profile lists)
@@ -200,6 +213,13 @@ async def main(args):
                                             MotionCommand_StatePlanner_pub, Verbose=False,
                                             deter_mode=True)
 
+    # LiDAR + the drivetrain's obstacle guard. real fails here, before anything moves, if the
+    # Hokuyo doesn't answer.
+    Lidar = None
+    if args.lidar != "off" and Drivetrain:
+        Lidar = LidarDriver(Lidar_pub, mode=args.lidar)
+        Drivetrain.Proximity.enabled = True
+
     PositionDriver = Accelerometer = None
     if p["sensors"]:
         PositionDriver = PositioningDriver(GPS_GPSPublisher_pub, Simulation=(args.gps == "sim"), Verbose=True)
@@ -211,6 +231,7 @@ async def main(args):
         "gps":        (args.gps if p["sensors"] else "off"),
         "imu":        (args.imu if p["sensors"] else "off"),
         "drivetrain": (p["drivetrain"] or "off"),
+        "lidar":      (args.lidar if Lidar else "off"),
     }
     UI = CDSControlServer(DriveCommand_UI_pub, Canine_UI_pub, MacroState_UI_pub, MotionCommand_UI_pub,
                           site=args.ui, sources=sources,
@@ -253,7 +274,11 @@ async def main(args):
          rx(UI, "diagnostics.RobotPose_Receiver"),
          rx(Vision, "RobotPose_Receiver") if p["vision"] == "camera" else None,
          rx(StatePlanner, "RobotPose_Receiver"),
-         rx(Fence, "RobotPose_Receiver"))
+         rx(Fence, "RobotPose_Receiver"),
+         rx(Lidar, "RobotPose_Receiver"))
+
+    """LiDAR (obstacle guard + UI)"""
+    link(Lidar_pub, rx(Drivetrain, "LidarReceiver"), rx(UI, "Lidar_Receiver"))
 
     """MacroState"""
     link(MacroState_StatePlanner, rx(UI, "diagnostics.MacroState_Receiver"))
@@ -293,6 +318,8 @@ async def main(args):
         tasks += [Accelerometer.Runner(), PositionDriver.Runner()]
     if Fence:
         tasks.append(Fence.Runner())
+    if Lidar:
+        tasks.append(Lidar.Runner())
 
     print("[MAIN] CDS Control Server Starting")
     running = asyncio.gather(*tasks)
@@ -319,6 +346,8 @@ async def main(args):
         # own serial timeout covers the exits that never reach this line (kill -9, power loss).
         if Drivetrain is not None:
             Drivetrain.close()
+        if Lidar is not None:
+            Lidar.stop()
 
 
 if __name__ == "__main__":

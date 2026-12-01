@@ -1,1 +1,4 @@
 SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="23a3", ATTRS{serial}=="A;AUb144J08", SYMLINK+="ttyGPS"
+# Hokuyo UTM-30LX LiDAR (USB CDC-ACM, 15d1:0000) -> /dev/ttyLidar. ModemManager must not probe it:
+# its AT-command probing can wedge the sensor. Only one Hokuyo on the robot, so no serial match.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="15d1", ATTRS{idProduct}=="0000", SYMLINK+="ttyLidar", MODE="0666", ENV{ID_MM_DEVICE_IGNORE}="1"

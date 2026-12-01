@@ -121,6 +121,9 @@ class CDSControlServer:
     async def Geofence_Receiver(self, data: dict) -> None:
         await self.diagnostics.Geofence_Receiver(data, self._broadcast)
 
+    async def Lidar_Receiver(self, data: dict) -> None:
+        await self.diagnostics.Lidar_Receiver(data, self._broadcast)
+
     async def VideoFeed_Receiver(self, data) -> None:
         await self.camera.VideoFeed_Receiver(data, self._broadcast)
 
