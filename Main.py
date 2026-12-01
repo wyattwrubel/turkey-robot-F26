@@ -203,6 +203,9 @@ async def main(args):
     Fence = None
     if Drivetrain:
         Fence = Geofence(Geofence_pub, fix="gps" if p["sensors"] and args.gps == "real" else "sim")
+        if Navigation:
+            n = Navigation.Map.ApplyFence(Fence)   # A* plans inside the fence only
+            print(f"[MAIN] Geofence closed {n} map cells to A*")
 
     # The planner gates every motion command on the fence (C4): near_edge caps speed,
     # outside / unknown latch STOP, and with --gps real a fix worse than rtk_float stops too.

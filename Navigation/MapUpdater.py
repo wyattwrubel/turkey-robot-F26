@@ -94,6 +94,31 @@ class Map:
                     self.Zone_Map[y, x] = data
 
     # -------------------------------------------------------------------------
+    # Geofence (C4): A* never plans outside it
+    # -------------------------------------------------------------------------
+
+    def ApplyFence(self, fence) -> int:
+        """
+        Mark every free cell whose centre is outside the geofence as exterior (-1), so A*, its
+        EDT clearance, and the chase corridor check all treat the fence like a wall. The fence
+        is convex, so a route between inside cell centres stays inside. A goal outside snaps to
+        the nearest inside cell (PathGenerator._snap_goal_to_closest_free).
+        Static obstacles keep their value. Returns how many cells were closed off.
+        Before this, A* planned on Zone.csv alone: a route could cross the fence and the
+        robot stopped there (STOP latch).
+        """
+        h, w = self.Zone_Map.shape
+        closed = 0
+        for y in range(h):
+            for x in range(w):
+                if self.Zone_Map[y, x] in (1, -1):
+                    continue
+                if fence.signed_dist(float(x), float(y)) < 0.0:
+                    self.Zone_Map[y, x] = -1
+                    closed += 1
+        return closed
+
+    # -------------------------------------------------------------------------
     # Convenience helpers
     # -------------------------------------------------------------------------
 
