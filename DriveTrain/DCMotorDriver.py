@@ -51,6 +51,15 @@ class DC_Driver:
     and convert counts/sec back to m/s. The direction sign flip is
     applied on read as well so returned speeds are always in the robot
     frame (positive = forward).
+
+    DRIVE SAFETY GATE (F26 plan task S2):
+      - Serial timeout: ConfigureSerialTimeout() writes cmd 14 to every unit
+        and reads it back with cmd 15. With it set, a RoboClaw stops its motor
+        on its own if no serial bytes arrive for serial_timeout_s: Main.py
+        killed, Pi crashed or unpowered, USB cable pulled.
+      - Command clamp: no wheel is ever commanded faster than
+        max_command_speed (2.5 m/s), below the 8.7 m/s the hardware can do.
+      - StopAll(): open-loop duty 0 on every unit, used on a fault and on exit.
     """
 
     # -- Serial ports --------------------------------------------------
@@ -64,6 +73,7 @@ class DC_Driver:
 
     # -- Physical parameters -------------------------------------------
     max_linear_speed  = 8.7    # m/s -- measured via Motion Studio Auto Tune (71280 counts/sec)
+    max_command_speed = 2.5    # m/s -- safety clamp on every wheel command (S2); chase is 2.0
     wheel_radius      = 0.08   # metres
 
     encoder_CPR           = 1024
@@ -102,6 +112,12 @@ class DC_Driver:
     _CMD_M1_DRIVE_DUTY  = 32   # open-loop signed duty cycle (+-32767)
     _CMD_M1_READ_SPEED  = 18   # read M1 encoder speed
     _CMD_READ_CURRENTS  = 49   # read M1+M2 currents
+    _CMD_SET_TIMEOUT    = 14   # set serial timeout, 1 byte in 100 ms units (0-25.5 s)
+    _CMD_GET_TIMEOUT    = 15   # read serial timeout
+
+    # -- Serial timeout (S2) -------------------------------------------
+    serial_timeout_s     = 0.5   # motors stop if no serial bytes for this long
+    serial_timeout_max_s = 1.0   # S2 pass criterion: wheels stop within 1 s
 
     # -- Max counts/sec ceiling (safety clamp on command) -------------
     _MAX_COUNTS_PER_SEC = 2_147_483_647   # signed 32-bit max
@@ -114,6 +130,63 @@ class DC_Driver:
 
         # PID gains are stored in each RoboClaw's EEPROM and loaded
         # automatically at power-up. No startup write needed here.
+
+    def Ports(self):
+        """(name, serial) for the four units, in fl, fr, rl, rr order."""
+        return [("fl", self._ser_fl), ("fr", self._ser_fr),
+                ("rl", self._ser_rl), ("rr", self._ser_rr)]
+
+    def ConfigureSerialTimeout(self, seconds=None):
+        """
+        Set the serial timeout on all four units (cmd 14), then read it back
+        (cmd 15). Returns {name: seconds read back, or None if that unit
+        didn't confirm}. The caller decides whether that's good enough.
+
+        Packet: [addr, 14, value(1), CRC16_BE] -> [0xFF]; value = seconds * 10.
+        Read:   [addr, 15, CRC16_BE] -> [value(1), CRC16_BE].
+        """
+        seconds = self.serial_timeout_s if seconds is None else seconds
+        value = max(0, min(255, int(round(seconds * 10))))
+        result = {}
+        for name, ser in self.Ports():
+            packet = bytes([self._ADR, self._CMD_SET_TIMEOUT, value])
+            crc = self._crc16(packet)
+            ser.reset_input_buffer()
+            ser.write(packet + bytes([crc >> 8, crc & 0xFF]))
+            if ser.read(1) != b'\xFF':
+                print(f"[DC_Driver] NACK (set serial timeout) on port {ser.port}")
+            result[name] = self.ReadSerialTimeout(ser)
+        return result
+
+    def ReadSerialTimeout(self, ser):
+        """Serial timeout in seconds read from one unit (cmd 15), or None."""
+        req = bytes([self._ADR, self._CMD_GET_TIMEOUT])
+        crc = self._crc16(req)
+        ser.reset_input_buffer()
+        ser.write(req + bytes([crc >> 8, crc & 0xFF]))
+        response = ser.read(3)
+        if len(response) < 3:
+            print(f"[DC_Driver] Short read (serial timeout) on port {ser.port}: got {len(response)} bytes")
+            return None
+        if int.from_bytes(response[1:3], byteorder='big') != self._crc16(req + response[:1]):
+            print(f"[DC_Driver] CRC mismatch (serial timeout) on port {ser.port}")
+            return None
+        return response[0] / 10.0
+
+    def StopAll(self):
+        """
+        Open-loop duty 0 on every unit. Each port is tried even if another
+        fails (a pulled cable raises), so the units still connected stop.
+        Returns the names of the units that didn't take the command.
+        """
+        failed = []
+        for name, ser in self.Ports():
+            try:
+                self._DutyZero(ser)
+            except Exception as e:                      # noqa: BLE001 -- keep stopping the rest
+                print(f"[DC_Driver] StopAll: {name} ({ser.port}) failed: {e}")
+                failed.append(name)
+        return failed
 
     # ------------------------------------------------------------------
     # Public API
@@ -229,7 +302,8 @@ class DC_Driver:
         Packet format: [addr, 35, speed_BE_signed_32, CRC16_BE]
         Response:      [0xFF]  (ACK)
         """
-        velocity = max(-self.max_linear_speed, min(self.max_linear_speed, velocity))
+        limit    = min(self.max_linear_speed, self.max_command_speed)
+        velocity = max(-limit, min(limit, velocity))
 
         rev_per_sec    = velocity / (2.0 * math.pi * self.wheel_radius)
         counts_per_sec = int(direction * rev_per_sec * self.encoder_CPR_effective)
@@ -286,7 +360,8 @@ class DC_Driver:
         Response:        [M1_counts (2), M2_counts (2), CRC16_BE (2)]  = 6 bytes
 
         Solo only uses M1 -- M2 counts will always be 0, discarded.
-        Units: counts / 100.0 = Amps.
+        Units: counts / 100.0 = Amps. Signed 16-bit (negative while the
+        motor regenerates or brakes), so read it signed.
 
         Returns M1 current in Amps, or None on failure.
         """
@@ -308,7 +383,7 @@ class DC_Driver:
             print(f"[DC_Driver] CRC mismatch (current) on port {ser.port}")
             return None
 
-        m1_counts = int.from_bytes(response[0:2], byteorder='big')
+        m1_counts = int.from_bytes(response[0:2], byteorder='big', signed=True)
         return m1_counts / 100.0
 
     # ------------------------------------------------------------------
