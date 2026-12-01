@@ -1,0 +1,24 @@
+70 runs logged, 70 confirmed, 0 misses
+
+Fitted HFOV = 66.2 deg (robot assumes 60); camera yaw offset -0.49 deg
+error before: mean +0.44 deg, SD 1.64, mean |err| 1.39, max |err| 3.25, within 2.5 deg: 73%
+error after, HFOV + aim: mean -0.00 deg, SD 0.62, mean |err| 0.48, max |err| 1.44, within 2.5 deg: 100%
+error after, HFOV only (robot setting): mean +0.49 deg, SD 0.62, mean |err| 0.62, max |err| 1.93, within 2.5 deg: 100%
+distance effect (after cal, Welch t): 1.22 m mean -0.29 vs 2.74 m mean +0.29, p = 0.000
+
+Per position (deg; mean ± SD across reps):
+  4 ft -20: n=7  reported -17.06 ± 0.18  error before +2.94 ± 0.18  after +0.38 ± 0.20
+  4 ft -10: n=7  reported  -8.59 ± 0.28  error before +1.41 ± 0.28  after -0.17 ± 0.31
+  4 ft  +0: n=7  reported  +0.21 ± 0.06  error before +0.21 ± 0.06  after -0.25 ± 0.07
+  4 ft +10: n=7  reported  +9.01 ± 0.23  error before -0.99 ± 0.23  after -0.33 ± 0.26
+  4 ft +20: n=7  reported +17.32 ± 0.17  error before -2.68 ± 0.17  after -1.07 ± 0.19
+  9 ft -20: n=7  reported -17.45 ± 0.08  error before +2.55 ± 0.08  after -0.05 ± 0.09
+  9 ft -10: n=7  reported  -8.84 ± 0.07  error before +1.16 ± 0.07  after -0.46 ± 0.08
+  9 ft  +0: n=7  reported  +0.56 ± 0.21  error before +0.56 ± 0.21  after +0.14 ± 0.24
+  9 ft +10: n=7  reported +10.34 ± 0.13  error before +0.34 ± 0.13  after +1.16 ± 0.14
+  9 ft +20: n=7  reported +18.89 ± 0.10  error before -1.11 ± 0.10  after +0.65 ± 0.11
+
+To apply the fix on the robot: start Main.py with VISION_HFOV_DEG=66.2 (or set HFOV_DEG in Vision/config.py), then re-run a few positions to check. The yaw offset has no setting: it's how the camera is aimed. If the 'after' errors still bend at +/-20 deg, the lens needs the checkerboard calibration, not just a field of view.
+time to confirm (F4 runs, n=11): mean 0.75 s, SD 0.22, max 1.05 (F4 target 1 s; includes the operator's Enter-press lag)
+NOTE: the 'after' errors use the HFOV fitted from these same runs, so they are an in-sample estimate; confirm on fresh runs before claiming F5 passes.
+plots in /Users/wyattwrubel/Projects/turkey-robot/MainDesign/tests/bearing_doe/
