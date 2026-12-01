@@ -31,6 +31,19 @@ class MotorDriver:
 
     No UKF, no covariance matrix, no uncertainty accumulation.
 
+    Drive safety gate (F26 plan task S2):
+        - At startup every RoboClaw gets a serial timeout (DC_Driver, 0.5 s)
+          and must read it back in (0, 1] s, or the drivetrain refuses to
+          start. That stops the wheels if Main.py dies or a cable is pulled.
+        - Every command is clamped to _MaxSpeedAllowed (2.5 m/s).
+        - CurrentMonitor reads all four motor currents every 0.1 s. Any wheel
+          above OverCurrentLimitA for OverCurrentSamples reads in a row, or
+          CurrentReadFailLimit failed reads in a row, latches a drive fault:
+          duty 0 on every unit and every later command ignored until Main.py
+          restarts. The limit is a first guess; set it from the current log
+          (current_log_*.csv) after the first wheels-down drive.
+        - close() sends duty 0 to every unit; Main.py calls it on every exit.
+
     Speed ramping:
         All motor commands pass through a ramp filter in UpdateMotorSpeeds.
         _current_speeds tracks what is actually being commanded to the hardware;
@@ -76,7 +89,14 @@ class MotorDriver:
     SlipPublishPeriod   = 1.0   # kept for external compatibility; no-op
 
     # -- Safety limits -------------------------------------------------
-    _MaxSpeedAllowed = 8.7   # m/s -- matches DC_Driver.max_linear_speed
+    _MaxSpeedAllowed = 2.5   # m/s -- S2 clamp (was 8.7, the hardware max); chase is 2.0
+
+    # -- Over-current / comms watch (S2) ----------------------------------
+    # A per wheel; first guess, tune from current_log_*.csv. DRIVE_OVERCURRENT_A overrides it,
+    # only so the wheels-up test can trip it on purpose (tests/drive_safety_test.md, test D).
+    OverCurrentLimitA    = float(os.environ.get("DRIVE_OVERCURRENT_A", 30.0))
+    OverCurrentSamples   = 3     # consecutive reads over the limit (0.3 s at 10 Hz)
+    CurrentReadFailLimit = 5     # consecutive failed reads on any unit (0.5 s)
 
     # -- Speed ramp parameters ----------------------------------------
     #
@@ -122,6 +142,11 @@ class MotorDriver:
         self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)  # ramped command
         self.running         = True
         self.UI_lock         = False
+        self.fault           = None    # reason string once a drive fault latches (S2)
+        self._over_count     = [0, 0, 0, 0]
+        self._fail_count     = [0, 0, 0, 0]
+        self._current_log    = None
+        self._current_writer = None
         self._state_lock     = asyncio.Lock()
 
         # -- Encoder logger setup -------------------------------------
@@ -144,6 +169,71 @@ class MotorDriver:
 
         if not Simulated:
             self.DCDriver = DCMotorDriver.DC_Driver()
+            self._require_serial_timeout()
+            if self.EncoderLogging:
+                name = datetime.now().strftime(
+                    str(ENCODER_LOG_DIR / "current_log_%Y%m%d_%H%M%S.csv"))
+                self._current_log    = open(name, "w", newline="")
+                self._current_writer = csv.writer(self._current_log)
+                self._current_writer.writerow(["t_s", "fl_A", "fr_A", "rl_A", "rr_A"])
+                print(f"[LOG  ] Motor current logging -> {name}")
+
+    # ------------------------------------------------------------------
+    # Drive safety gate (S2)
+    # ------------------------------------------------------------------
+    def _require_serial_timeout(self) -> None:
+        """Set the RoboClaw serial timeouts and refuse to run unless all four confirm."""
+        got = self.DCDriver.ConfigureSerialTimeout()
+        limit = self.DCDriver.serial_timeout_max_s
+        bad = {k: v for k, v in got.items() if v is None or not (0 < v <= limit)}
+        if bad:
+            self.DCDriver.StopAll()
+            raise RuntimeError(
+                f"[SAFETY] RoboClaw serial timeout not confirmed on {bad} (need 0 < t <= {limit} s). "
+                "Drivetrain refused to start. Set Serial Timeout in Motion Studio if a unit "
+                "won't take it over packet serial.")
+        print(f"[SAFETY] RoboClaw serial timeouts confirmed: {got}")
+
+    def trip(self, reason: str) -> None:
+        """Latch a drive fault: zero every command and stop all four units."""
+        if self.fault is None:
+            self.fault = reason
+            print(f"[SAFETY] DRIVE FAULT: {reason}. Wheels stopped; restart Main.py to clear.")
+        self.MotorSpeeds     = np.array([0.0, 0.0], dtype=np.float64)
+        self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)
+        if not self.SimulatedData:
+            self.DCDriver.StopAll()
+
+    def check_currents(self, currents) -> None:
+        """One monitor tick: [fl, fr, rl, rr] in A, None for a failed read."""
+        names = ("front-left", "front-right", "rear-left", "rear-right")
+        for i, amps in enumerate(currents):
+            if amps is None:
+                self._fail_count[i] += 1
+                self._over_count[i] = 0
+                if self._fail_count[i] >= self.CurrentReadFailLimit:
+                    self.trip(f"{names[i]} RoboClaw not answering ({self._fail_count[i]} reads)")
+                continue
+            self._fail_count[i] = 0
+            if abs(amps) > self.OverCurrentLimitA:
+                self._over_count[i] += 1
+                if self._over_count[i] >= self.OverCurrentSamples:
+                    self.trip(f"{names[i]} over-current {amps:.1f} A "
+                              f"(limit {self.OverCurrentLimitA:g} A)")
+            else:
+                self._over_count[i] = 0
+
+    async def CurrentMonitor(self):
+        if self.SimulatedData:
+            return
+        t0 = time.time()
+        while self.running:
+            currents = self.DCDriver.ReadMotorCurrent()
+            if self._current_writer is not None:
+                self._current_writer.writerow(
+                    [f"{time.time() - t0:.2f}"] + ["" if a is None else f"{a:.2f}" for a in currents])
+            self.check_currents(currents)
+            await asyncio.sleep(self.ReadCurrentPeriod)
 
     # ------------------------------------------------------------------
     # Angle utility
@@ -169,6 +259,12 @@ class MotorDriver:
 
     def close(self) -> None:
         self.running = False
+        if not self.SimulatedData and hasattr(self, "DCDriver"):
+            failed = self.DCDriver.StopAll()
+            print("[SAFETY] Drivetrain stopped on exit" + (f" (no answer: {failed})" if failed else ""))
+        if self._current_log is not None:
+            self._current_log.close()
+            self._current_log = self._current_writer = None
         if self._log_file is not None:
             self._log_file.flush()
             self._log_file.close()
@@ -352,7 +448,12 @@ class MotorDriver:
             dt        = now - last_time
             last_time = now
 
-            target = self.MotorSpeeds.copy()
+            if self.fault is not None:
+                target = np.array([0.0, 0.0], dtype=np.float64)
+                self.MotorSpeeds = target.copy()
+                self._current_speeds = target.copy()
+            else:
+                target = self.MotorSpeeds.copy()
 
             self._current_speeds = self._ramp_speeds(self._current_speeds, target, dt)
 
@@ -384,6 +485,7 @@ class MotorDriver:
             self.RobotPosePublisher(),
             self.ReadMotorPosition(),
             self.UpdateMotorSpeeds(),
+            self.CurrentMonitor(),
             self.SlipPublisherBroadcast(),
         )
 
@@ -411,6 +513,10 @@ class MotorDriver:
             cmd_data = data["Cmd"]
         except KeyError:
             print(f"DriveTrainDriver: 'Cmd' key missing in {data}")
+            return
+        if self.fault is not None and cmd_id in ("UI", "System"):
+            if np.any(np.asarray(cmd_data, dtype=np.float64) != 0.0):
+                print(f"[SAFETY] Drive command ignored, fault latched: {self.fault}")
             return
         if cmd_id == "UI":
             self.UI_lock = True

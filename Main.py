@@ -315,6 +315,10 @@ async def main(args):
         stop = getattr(Vision, "stop", None)
         if stop is not None:
             stop()
+        # Duty 0 on every RoboClaw before exiting (drive safety gate, S2). The RoboClaws'
+        # own serial timeout covers the exits that never reach this line (kill -9, power loss).
+        if Drivetrain is not None:
+            Drivetrain.close()
 
 
 if __name__ == "__main__":
