@@ -11,8 +11,10 @@ Options:
                      presentation copy with no zone map (UserInterface/WebsitePresent);
                      present also hides the grey "candidate" boxes in the video
     --gps sim|real   real GPS receiver (full only; default sim)
-    --imu sim|real   real IMU (full only; default sim until the gyro-heading work, W1, lands:
-                     today's IMU mode is the magnetometer heading the robot's motors corrupt)
+    --imu sim|real   the BNO055 heading (full only; full defaults to real). It runs gyro-only
+                     (IMUPLUS, config/heading.py), so the motors can't corrupt it. If it doesn't
+                     answer, or with sim on the robot, the drivetrain turns its heading from the
+                     wheel speeds instead (W1). Keep the robot still for ~1 s at startup.
     --lidar real|sim|off  the Hokuyo LiDAR and its obstacle guard (full and sim only).
                      Defaults: full off (until the LiDAR is wired; then pass --lidar real),
                      sim sim. real refuses to start if the sensor doesn't answer.
@@ -91,10 +93,12 @@ def parse_args(argv=None):
     ap.add_argument("--ui", choices=("ops", "present"), default="ops",
                     help="page served on port 8000: operator UI or the presentation copy")
     ap.add_argument("--gps", choices=("sim", "real"), default="sim")
-    ap.add_argument("--imu", choices=("sim", "real"), default="sim")
+    ap.add_argument("--imu", choices=("sim", "real"), default=None)
     ap.add_argument("--lidar", choices=("real", "sim", "off"), default=None)
     ap.add_argument("--run-for", type=float, default=None, metavar="SECONDS")
     args = ap.parse_args(argv)
+    if args.imu is None:
+        args.imu = "real" if args.profile == "full" else "sim"
     if args.profile != "full" and "real" in (args.gps, args.imu):
         ap.error("--gps real and --imu real only apply to --profile full")
     if args.lidar is None:
@@ -223,8 +227,15 @@ async def main(args):
     PositionDriver = Accelerometer = None
     if p["sensors"]:
         PositionDriver = PositioningDriver(GPS_GPSPublisher_pub, Simulation=(args.gps == "sim"), Verbose=True)
-        Accelerometer = IMUDriver(Accelerometer_AccelPublisher_pub, Simulation=(args.imu == "sim"),
-                                  Log=(args.imu == "real"))
+        try:
+            Accelerometer = IMUDriver(Accelerometer_AccelPublisher_pub, Simulation=(args.imu == "sim"),
+                                      Log=(args.imu == "real"))
+        except Exception as e:
+            # No IMU: keep going. The real drivetrain turns its heading from the wheels (W1).
+            print(f"[MAIN] !!! IMU not available ({type(e).__name__}: {e}). "
+                  "Heading comes from the wheel encoders (less accurate in turns).")
+            args.imu = "off"
+            Accelerometer = IMUDriver(Accelerometer_AccelPublisher_pub, Simulation=True)
 
     # What each header status dot should expect: real hardware, simulated, or not running at all.
     sources = {

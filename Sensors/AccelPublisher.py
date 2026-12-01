@@ -10,6 +10,19 @@ from dataclasses import dataclass, fields, astuple
 from datetime import datetime
 
 from config.paths import IMU_LOG_DIR
+from config import heading as hcfg
+
+
+def heading_from_euler(heading_deg: float, sign: float = None) -> float:
+    """
+    BNO055 euler heading (degrees, clockwise from above, 0-360) -> radians in the robot's sense
+    (+ = CCW / left), wrapped to (-pi, pi]. Only its changes matter downstream: the drivetrain
+    adds the deltas onto its own heading, so no fixed offset is needed (W26 used -h - 1.7 rad, a
+    hand offset for the magnetometer heading).
+    """
+    sign = hcfg.IMU_SIGN if sign is None else sign
+    r = sign * math.radians(heading_deg)
+    return math.atan2(math.sin(r), math.cos(r))
 
 
 # ---------------------------------------------------------------------------
@@ -144,28 +157,49 @@ class IMUDriver:
     REG_ACCEL    = 0x08   # 6 bytes: x, y, z               (int16, /100 → m/s²)
     REG_MAG      = 0x0E   # 6 bytes: x, y, z               (int16, /16 → µT)
 
-    MODE_CONFIG = 0x00
-    MODE_NDOF   = 0x0C
+    MODE_CONFIG  = 0x00
+    MODE_IMUPLUS = 0x08   # gyro + accel fusion, relative heading, no magnetometer (W1)
+    MODE_NDOF    = 0x0C   # adds the magnetometer: the drive motors corrupt it on this robot
+    REG_CHIP_ID  = 0x00
+    CHIP_ID      = 0xA0
 
-    def __init__(self, AccelPublisher, Simulation: bool = False, Log: bool = False):
+    def __init__(self, AccelPublisher, Simulation: bool = False, Log: bool = False, bus=None):
+        """
+        bus: an smbus2-like object (tests); otherwise opens I2C bus hcfg.IMU_BUS.
+        Raises RuntimeError if the BNO055 doesn't answer with its chip ID, so Main.py can fall
+        back to encoder heading instead of driving on a sensor that isn't there.
+        """
         self.Simulation = Simulation
-        self.logger = DataLogger() if (Log and not Simulation) else None
+        self.AccelPublisher = AccelPublisher
+        self.running = True
+        self.BNO055_ADDR = hcfg.IMU_ADDR
 
         if not Simulation:
-            self.bus = smbus2.SMBus(3)
+            self.bus = bus if bus is not None else smbus2.SMBus(hcfg.IMU_BUS)
+            try:
+                chip = self.bus.read_byte_data(self.BNO055_ADDR, self.REG_CHIP_ID)
+            except OSError as e:
+                raise RuntimeError(f"BNO055 not answering on I2C bus {hcfg.IMU_BUS} "
+                                   f"at 0x{self.BNO055_ADDR:02X}: {e}") from e
+            if chip != self.CHIP_ID:
+                raise RuntimeError(f"I2C 0x{self.BNO055_ADDR:02X} answered chip ID 0x{chip:02X}, "
+                                   f"not the BNO055's 0x{self.CHIP_ID:02X}")
             self._init_sensor()
 
-        self.AccelPublisher = AccelPublisher
+        self.logger = DataLogger() if (Log and not Simulation) else None
 
     # ------------------------------------------------------------------
     # Hardware init  (unchanged)
     # ------------------------------------------------------------------
 
     def _init_sensor(self):
+        mode = self.MODE_NDOF if hcfg.IMU_MODE.lower() == "ndof" else self.MODE_IMUPLUS
         self.bus.write_byte_data(self.BNO055_ADDR, self.REG_OPR_MODE, self.MODE_CONFIG)
         time.sleep(0.05)
-        self.bus.write_byte_data(self.BNO055_ADDR, self.REG_OPR_MODE, self.MODE_NDOF)
-        time.sleep(1.0)
+        self.bus.write_byte_data(self.BNO055_ADDR, self.REG_OPR_MODE, mode)
+        time.sleep(1.0)   # keep the robot still: the gyro settles its bias while stationary
+        print(f"[IMU] BNO055 on I2C bus {hcfg.IMU_BUS} in "
+              f"{'NDOF (with compass)' if mode == self.MODE_NDOF else 'IMUPLUS (gyro + accel, no compass)'}")
 
     # ------------------------------------------------------------------
     # Sensor reading helpers
@@ -237,13 +271,12 @@ class IMUDriver:
         if self.Simulation:
             return
 
-        while True:
+        while self.running:
             reading = self._get_9dof()
 
             if reading is not None:
-                # --- original publish (heading only) ---
-                pose = np.array([reading.heading_rad])
-                await self.AccelPublisher.publish(-1* pose - 1.7)
+                # Heading in the robot's sense (+ = CCW). The drivetrain uses its changes (W1).
+                await self.AccelPublisher.publish(np.array([heading_from_euler(reading.euler_heading)]))
 
                 # --- optional full log ---
                 if self.logger is not None:
