@@ -134,6 +134,8 @@ def _resolve_clip_target(geofence):
 class StatePlannerReceiver:
 
     ARRIVE_THRESHOLD_M       = 1.0    # metres — considered "arrived"
+    ARRIVE_CLIPPED_M         = 1.5    # same, for a waypoint the geofence pulled inside (A* snaps
+                                      # its goal to a 1 m grid cell, so allow one more cell)
     HEADING_THRESHOLD_RAD    = 0.035  # radians — exit threshold (~2°, matches PIVOT_ALIGN_DEG)
     HEADING_REENGAGE_RAD     = 0.10   # radians — re-publish Orient only if error exceeds this (~6°)
     HEADING_TIMEOUT_S        = 10.0   # seconds — max wait per Orient step before giving up
@@ -557,6 +559,17 @@ class StatePlannerReceiver:
     # Scan Routine
     # ------------------------------------------------------------------
 
+    def _scan_goal(self):
+        """(where the current scan waypoint really sends the robot, whether the fence moved it)."""
+        target = np.asarray(self._scan_target[:2], dtype=float)
+        gate = self._geofence_gate
+        clip = getattr(gate, "_clip", None) if gate is not None else None
+        if gate is None or not gate.active or clip is None:
+            return target, False
+        cx, cy = clip(float(target[0]), float(target[1]))
+        goal = np.array([float(cx), float(cy)])
+        return goal, bool(np.linalg.norm(goal - target) > 0.05)
+
     async def Scan_Routine(self) -> None:
         await self.MacroState_Publisher.publish({"Id": "Scan"})
 
@@ -576,9 +589,13 @@ class StatePlannerReceiver:
             while True:
                 await asyncio.sleep(0.25)
                 robot_pos = np.array(self.Current_RobotPose[:2])
-                dist      = np.linalg.norm(self._scan_target[:2] - robot_pos)
-                self._dbg(f"[Scan] dist_to_waypoint={dist:.2f}m")
-                if dist < self.ARRIVE_THRESHOLD_M:
+                # Compare against where the robot was actually sent: the geofence gate pulls a
+                # waypoint outside the fence back inside, and checking the original waypoint
+                # made the scan hold at the edge forever.
+                goal, clipped = self._scan_goal()
+                dist      = np.linalg.norm(goal - robot_pos)
+                self._dbg(f"[Scan] dist_to_waypoint={dist:.2f}m" + (" (clipped)" if clipped else ""))
+                if dist < (self.ARRIVE_CLIPPED_M if clipped else self.ARRIVE_THRESHOLD_M):
                     break
 
             self._dbg(f"[Scan] Arrived at waypoint {self._scan_idx} — spinning 360°")
