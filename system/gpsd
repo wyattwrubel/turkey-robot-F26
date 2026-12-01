@@ -6,4 +6,4 @@ DEVICES=""
 GPSD_OPTIONS=""
 
 # Automatically hot add/remove USB GPS devices via gpsdctl
-USBAUTO="true"
+USBAUTO="false"   # off so gpsd never grabs the F9P (Main.py reads it directly)

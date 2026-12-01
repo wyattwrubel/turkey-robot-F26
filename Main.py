@@ -10,7 +10,9 @@ Options:
     --ui ops|present which page port 8000 serves: the full operator UI (default) or the
                      presentation copy with no zone map (UserInterface/WebsitePresent);
                      present also hides the grey "candidate" boxes in the video
-    --gps sim|real   real GPS receiver (full only; default sim)
+    --gps sim|real|rtk  GPS (full only; default sim). real = W26's BU-353 puck (~3 m);
+                     rtk = the u-blox F9P with NTRIP corrections (config/gps.py). With real or rtk
+                     the geofence stops the robot on any fix worse than RTK float.
     --imu sim|real   the BNO055 heading (full only; full defaults to real). It runs gyro-only
                      (IMUPLUS, config/heading.py), so the motors can't corrupt it. If it doesn't
                      answer, or with sim on the robot, the drivetrain turns its heading from the
@@ -42,6 +44,7 @@ from DriveTrain.DriveTrainDriver import MotorDriver
 from Sensors.AccelPublisher import IMUDriver
 from Sensors.PositioningPublisher import PositioningDriver
 from Sensors.LidarPublisher import LidarDriver
+from Sensors.RtkGps import RtkGps
 from StatePlanner.StatePlannerReceiver import StatePlannerReceiver
 
 from Vision.Vision import VisionObject
@@ -92,15 +95,15 @@ def parse_args(argv=None):
     ap.add_argument("--profile", choices=PROFILES, default="full")
     ap.add_argument("--ui", choices=("ops", "present"), default="ops",
                     help="page served on port 8000: operator UI or the presentation copy")
-    ap.add_argument("--gps", choices=("sim", "real"), default="sim")
+    ap.add_argument("--gps", choices=("sim", "real", "rtk"), default="sim")
     ap.add_argument("--imu", choices=("sim", "real"), default=None)
     ap.add_argument("--lidar", choices=("real", "sim", "off"), default=None)
     ap.add_argument("--run-for", type=float, default=None, metavar="SECONDS")
     args = ap.parse_args(argv)
     if args.imu is None:
         args.imu = "real" if args.profile == "full" else "sim"
-    if args.profile != "full" and "real" in (args.gps, args.imu):
-        ap.error("--gps real and --imu real only apply to --profile full")
+    if args.profile != "full" and ("real" in (args.gps, args.imu) or args.gps == "rtk"):
+        ap.error("--gps real|rtk and --imu real only apply to --profile full")
     if args.lidar is None:
         args.lidar = {"full": "off", "sim": "sim"}.get(args.profile, "off")
     if args.lidar != "off" and not PROFILES[args.profile]["drivetrain"]:
@@ -202,7 +205,8 @@ async def main(args):
     # Fix type until the F9P reports its own (fix / carrSoln): "sim" or the old puck's "gps".
     Fence = None
     if Drivetrain:
-        Fence = Geofence(Geofence_pub, fix="gps" if p["sensors"] and args.gps == "real" else "sim")
+        Fence = Geofence(Geofence_pub, fix={"real": "gps", "rtk": "none"}.get(args.gps, "sim")
+                         if p["sensors"] else "sim")
         if Navigation:
             n = Navigation.Map.ApplyFence(Fence)   # A* plans inside the fence only
             print(f"[MAIN] Geofence closed {n} map cells to A*")
@@ -213,7 +217,7 @@ async def main(args):
     if p["planner"] == "normal":
         StatePlanner = StatePlannerReceiver(MacroState_StatePlanner, Canine_StatePlanner_pub,
                                             MotionCommand_StatePlanner_pub, Verbose=False,
-                                            geofence=Fence, gps_real=(p["sensors"] and args.gps == "real"))
+                                            geofence=Fence, gps_real=(p["sensors"] and args.gps in ("real", "rtk")))
     elif p["planner"] == "deter":
         # No fence in deter: the wheels are never built (C8).
         StatePlanner = StatePlannerReceiver(MacroState_StatePlanner, Canine_StatePlanner_pub,
@@ -229,7 +233,11 @@ async def main(args):
 
     PositionDriver = Accelerometer = None
     if p["sensors"]:
-        PositionDriver = PositioningDriver(GPS_GPSPublisher_pub, Simulation=(args.gps == "sim"), Verbose=True)
+        if args.gps == "rtk":
+            # The F9P must answer, or the robot software stops here (asked for RTK, so no silent puck).
+            PositionDriver = RtkGps(GPS_GPSPublisher_pub, on_fix=Fence.set_fix if Fence else None)
+        else:
+            PositionDriver = PositioningDriver(GPS_GPSPublisher_pub, Simulation=(args.gps == "sim"), Verbose=True)
         try:
             Accelerometer = IMUDriver(Accelerometer_AccelPublisher_pub, Simulation=(args.imu == "sim"),
                                       Log=(args.imu == "real"))
@@ -242,7 +250,7 @@ async def main(args):
 
     # What each header status dot should expect: real hardware, simulated, or not running at all.
     sources = {
-        "gps":        (args.gps if p["sensors"] else "off"),
+        "gps":        ({"rtk": "real"}.get(args.gps, args.gps) if p["sensors"] else "off"),
         "imu":        (args.imu if p["sensors"] else "off"),
         "drivetrain": (p["drivetrain"] or "off"),
         "lidar":      (args.lidar if Lidar else "off"),
@@ -362,6 +370,8 @@ async def main(args):
             Drivetrain.close()
         if Lidar is not None:
             Lidar.stop()
+        if isinstance(PositionDriver, RtkGps):
+            PositionDriver.stop()
 
 
 if __name__ == "__main__":
