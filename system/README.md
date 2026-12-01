@@ -7,7 +7,7 @@ one is a deliberate step.
 | File here | Lives on the Pi at | Why it matters |
 |---|---|---|
 | `udev/99-motor-drivers.rules` | `/etc/udev/rules.d/` | Names the RoboClaws `ttyMotor0`–`3` by **physical hub port** (`3-1.1` … `3-1.4`). Swapping two RoboClaw cables on the hub swaps which wheel gets which command. A different hub changes the paths. |
-| `udev/99-usb-serial.rules` | `/etc/udev/rules.d/` | `/dev/ttyGPS` = the Prolific PL2303 GPS puck (067b:23a3, serial `A;AUb144J08`) |
+| `udev/99-usb-serial.rules` | `/etc/udev/rules.d/` | `/dev/ttyGPS` = the Prolific PL2303 GPS puck (067b:23a3, serial `A;AUb144J08`); `/dev/ttyLidar` = the Hokuyo UTM-30LX (15d1:0000), hidden from ModemManager. **The LiDAR line is in the repo, not yet on the Pi**: copy the file, then `sudo udevadm control --reload && sudo udevadm trigger` |
 | `udev/99-usb-devices.rules` | `/etc/udev/rules.d/` | `/dev/video_camera` = the webcam, only in Pi USB port `3-2` |
 | `udev/99-hailo.rules` | `/etc/udev/rules.d/` | Keeps the Hailo AI Hat's PCIe link powered |
 | `udev/99-rpi-keyboard.rules` | `/etc/udev/rules.d/` | Stock Raspberry Pi OS file |

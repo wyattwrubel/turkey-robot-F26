@@ -274,6 +274,7 @@ function handle(m) {
 
   // ── Geofence (contract C4) ───────────────────────────────────
   if (m.type === 'geofence') applyGeofence(m)
+  if (m.type === 'lidar')    applyLidar(m)
 }
 
 // ── Detector readout on the camera panel ──────────────────────
@@ -320,12 +321,23 @@ function applyGeofence(m) {
   dot.parentElement.title = `Geofence ${m.state}${d} · fix ${m.fix ?? '?'}`
 }
 
+// ── LiDAR readout (hover the LIDAR dot) ───────────────────────
+//   front = clear distance ahead of the robot's front in its path; the drivetrain slows inside
+//   2.5 m and won't drive forward inside 1 m (DriveTrain/ProximityGuard.py)
+let lidarDetail = ''
+function applyLidar(m) {
+  const f = m.front == null ? 'path clear' : `${m.front.toFixed(2)} m ahead`
+  const n = m.nearest == null ? '' : ` · nearest ${m.nearest.toFixed(2)} m at ${m.bearing}°`
+  lidarDetail = f + n
+}
+
 // ── GPS / IMU / drivetrain status dots ────────────────────────
 // From the robot's 'sources' (UserInterface/Robot.py): what this run profile starts for each
 // source, and how long ago its data last arrived.
 //   grey    not running, or simulated with no data    hollow amber  simulated, data arriving
 //   green   real hardware, data arriving              red           real hardware, no data for > 2 s
-const SOURCE_DOTS    = { gps: ['gps-dot', 'GPS'], imu: ['imu-dot', 'IMU'], drivetrain: ['dt-dot', 'Drivetrain'] }
+const SOURCE_DOTS    = { gps: ['gps-dot', 'GPS'], imu: ['imu-dot', 'IMU'], drivetrain: ['dt-dot', 'Drivetrain'],
+                         lidar: ['lidar-dot', 'LiDAR'] }
 const SOURCE_STALE_S = 2
 
 function applySources(sources) {
@@ -347,7 +359,7 @@ function applySources(sources) {
       cls = 'dot'; tip = `${label}: live`
     }
     if (dot.className !== cls) dot.className = cls
-    dot.parentElement.title = tip
+    dot.parentElement.title = tip + (name === 'lidar' && lidarDetail ? ` · ${lidarDetail}` : '')
   }
 }
 

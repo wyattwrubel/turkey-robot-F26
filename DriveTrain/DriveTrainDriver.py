@@ -9,6 +9,7 @@ import csv
 from datetime import datetime
 
 from config.paths import ENCODER_LOG_DIR
+from DriveTrain.ProximityGuard import ProximityGuard
 
 
 class MotorDriver:
@@ -43,6 +44,11 @@ class MotorDriver:
           restarts. The limit is a first guess; set it from the current log
           (current_log_*.csv) after the first wheels-down drive.
         - close() sends duty 0 to every unit; Main.py calls it on every exit.
+
+    LiDAR obstacle guard (DriveTrain/ProximityGuard.py): when Main.py runs with a LiDAR it
+    enables self.Proximity and links LidarReceiver. Every command, after the ramp and the clamp,
+    then loses forward speed as an obstacle in the corridor gets closer (none inside 1 m), and
+    forward motion stops if the LiDAR goes quiet. Reverse and spinning in place are never limited.
 
     Speed ramping:
         All motor commands pass through a ramp filter in UpdateMotorSpeeds.
@@ -143,6 +149,8 @@ class MotorDriver:
         self.running         = True
         self.UI_lock         = False
         self.fault           = None    # reason string once a drive fault latches (S2)
+        self.Proximity       = ProximityGuard(enabled=False)   # Main.py enables it with a LiDAR
+        self._guard_state    = None
         self._over_count     = [0, 0, 0, 0]
         self._fail_count     = [0, 0, 0, 0]
         self._current_log    = None
@@ -435,6 +443,41 @@ class MotorDriver:
     # ------------------------------------------------------------------
     # Motor Speed Updates
     # ------------------------------------------------------------------
+    def command_tick(self, dt: float) -> np.ndarray:
+        """
+        One control tick: fault -> zero; ramp toward MotorSpeeds; clamp to _MaxSpeedAllowed;
+        then the LiDAR guard. Returns the [v_l, v_r] the wheels get this tick.
+        """
+        if self.fault is not None:
+            target = np.array([0.0, 0.0], dtype=np.float64)
+            self.MotorSpeeds = target.copy()
+            self._current_speeds = target.copy()
+        else:
+            target = self.MotorSpeeds.copy()
+
+        self._current_speeds = self._ramp_speeds(self._current_speeds, target, dt)
+
+        safe_speeds = np.clip(
+            self._current_speeds,
+            -self._MaxSpeedAllowed,
+            self._MaxSpeedAllowed,
+        )
+
+        guarded = self.Proximity.limit(safe_speeds)
+        if not np.allclose(guarded, safe_speeds):
+            self._current_speeds = guarded.copy()       # ramp back up from what was really sent
+        if self.Proximity.state != self._guard_state:
+            if self.Proximity.enabled:
+                f = self.Proximity.front_m
+                print(f"[LIDAR GUARD] {self.Proximity.state}"
+                      + ("" if f is None else f" (front clearance {f:.2f} m)"))
+            self._guard_state = self.Proximity.state
+        return guarded
+
+    async def LidarReceiver(self, data):
+        """LiDAR summaries (Sensors/LidarPublisher.py) feed the obstacle guard."""
+        self.Proximity.update(data)
+
     async def UpdateMotorSpeeds(self):
         """
         Ramp _current_speeds toward MotorSpeeds and send to hardware each tick.
@@ -448,20 +491,7 @@ class MotorDriver:
             dt        = now - last_time
             last_time = now
 
-            if self.fault is not None:
-                target = np.array([0.0, 0.0], dtype=np.float64)
-                self.MotorSpeeds = target.copy()
-                self._current_speeds = target.copy()
-            else:
-                target = self.MotorSpeeds.copy()
-
-            self._current_speeds = self._ramp_speeds(self._current_speeds, target, dt)
-
-            safe_speeds = np.clip(
-                self._current_speeds,
-                -self._MaxSpeedAllowed,
-                self._MaxSpeedAllowed,
-            )
+            safe_speeds = self.command_tick(dt)
 
             if self.SimulatedData:
                 async with self._state_lock:

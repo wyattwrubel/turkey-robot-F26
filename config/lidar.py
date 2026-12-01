@@ -1,0 +1,51 @@
+"""
+LiDAR settings (Hokuyo UTM-30LX on USB). One place for every number the LiDAR code uses.
+
+Robot frame: x forward, y left, origin at the robot's centre, metres. Bearing + = left (same as
+the camera, contract C2). The MEASURE values are placeholders until someone measures them on the
+robot with a tape: they set where the robot's own body is (so the LiDAR doesn't see the wheels as
+obstacles) and where "the front of the robot" is for the 1 m stop.
+"""
+
+import os
+
+
+def _env(name, default, cast=float):
+    v = os.environ.get(f"LIDAR_{name}")
+    return default if v is None else cast(v)
+
+
+# ── Device ───────────────────────────────────────────────────────────────────
+DEVICE   = _env("DEVICE", "/dev/ttyLidar", str)   # udev rule in system/udev/99-usb-serial.rules
+RATE_HZ  = _env("RATE_HZ", 10.0)                  # scans used per second (the sensor does 40)
+
+# ── Sensor (UTM-30LX spec; PP at startup overrides these if it answers) ──────
+STEP_MIN   = 0        # first step (-135 deg)
+STEP_MAX   = 1080     # last step (+135 deg)
+STEP_FRONT = 540      # straight ahead of the sensor
+STEPS_PER_REV = 1440  # 0.25 deg per step
+MIN_RANGE_M = 0.10    # below this (and Hokuyo error codes < 20 mm) a reading is dropped
+MAX_RANGE_M = 30.0
+
+# ── Mounting (MEASURE on the robot) ──────────────────────────────────────────
+MOUNT_X_M     = _env("MOUNT_X_M", 0.35)     # MEASURE: sensor centre ahead of the robot centre
+MOUNT_Y_M     = _env("MOUNT_Y_M", 0.0)      # MEASURE: + = left of centre
+MOUNT_YAW_DEG = _env("MOUNT_YAW_DEG", 0.0)  # sensor's 0 deg vs the robot's forward, + = left
+UPSIDE_DOWN   = _env("UPSIDE_DOWN", 0, int) == 1   # mounted cable-up / flipped: mirrors left-right
+
+# ── Robot body (MEASURE) ─────────────────────────────────────────────────────
+ROBOT_FRONT_X_M    = _env("ROBOT_FRONT_X_M", 0.40)    # MEASURE: front-most point (bumper, dog's chest)
+ROBOT_REAR_X_M     = _env("ROBOT_REAR_X_M", -0.40)    # MEASURE
+ROBOT_HALF_WIDTH_M = _env("ROBOT_HALF_WIDTH_M", 0.35) # MEASURE: half the widest width (wheels)
+SELF_MARGIN_M      = 0.05   # points this close outside the body box count as the robot itself
+
+# ── Obstacle guard (S1: 0 collisions, >= 1 m clearance) ──────────────────────
+CORRIDOR_MARGIN_M = _env("CORRIDOR_MARGIN_M", 0.15)  # added to the half width each side
+STOP_M  = _env("STOP_M", 1.0)    # anything in the corridor this close to the front: no forward motion
+SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M
+STALE_S = _env("STALE_S", 0.5)   # no scan for this long while the LiDAR is on: no forward motion
+
+# ── Simulation (--lidar sim) ─────────────────────────────────────────────────
+# Round obstacles in zone coordinates (metres, the map's frame): [(x, y, radius), ...].
+# Empty = an open lot. Tests put their own in.
+SIM_OBSTACLES = []
