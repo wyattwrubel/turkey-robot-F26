@@ -26,9 +26,10 @@ CAMERA_FPS    = _env("CAMERA_FPS", 30, int)      # the camera does MJPG 30 fps a
 CAMERA_FOURCC = "MJPG"
 JPEG_QUALITY  = 80                                # UI stream only; frames are never written to disk (C10)
 
-# Horizontal field of view. PLACEHOLDER until the P1 measurement on the robot.
-# W26 assumed 102 deg and never measured it. Replace with the measured value.
-HFOV_DEG = _env("HFOV_DEG", 60.0, float)
+# Horizontal field of view, fitted from the bearing DoE (70 runs, 2026-11-18; see
+# tests/bearing_doe/summary.txt): 66.2 deg. It replaced the 60 deg placeholder; W26 assumed
+# 102 deg and never measured it. Override with VISION_HFOV_DEG.
+HFOV_DEG = _env("HFOV_DEG", 66.2, float)
 
 # Checkerboard calibration (fx, fy, cx, cy, dist) written by bench/camera_char.py.
 # If the file doesn't exist, geometry falls back to a pinhole model from HFOV_DEG.

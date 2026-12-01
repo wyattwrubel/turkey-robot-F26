@@ -52,8 +52,8 @@ import numpy as np
 try:
     from Vision.config import HFOV_DEG   # contract C9 (arrives with cv/onboard-detector)
 except ImportError:
-    # Same override as Vision/config.py; 60 is the plan's placeholder until it's measured.
-    HFOV_DEG = float(os.environ.get("VISION_HFOV_DEG", 60.0))
+    # Same override and default as Vision/config.py (66.2 deg, measured in the bearing DoE).
+    HFOV_DEG = float(os.environ.get("VISION_HFOV_DEG", 66.2))
 
 
 def heading_to(from_xy, to_xy) -> float:
