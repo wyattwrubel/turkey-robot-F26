@@ -24,7 +24,8 @@ Why convex: the stop-distance and clip math below are only guaranteed for convex
 and a parking-lot test area is a rectangle. A non-convex file is refused at load.
 
 The polygon in geofence.json is a placeholder in W26's North Campus zone, for the sim. The
-real one gets surveyed with RTK in the test lot (lat/lon -> zone metres comes with the F9P).
+real one gets surveyed with RTK in the test lot (bench/rtk_survey.py writes it with
+"frame": "latlon", [[lat, lon], ...], converted to zone metres here with config/gps.py's origin).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from typing import Optional
 import numpy as np
 
 from config.paths import GEOFENCE_JSON
+from config import gps as gcfg
 
 BUFFER_M      = 1.4    # near_edge band (see "Why 1.4 m")
 CLIP_MARGIN_M = 0.3    # clip_target puts targets at least this far inside the edge
@@ -54,6 +56,8 @@ class Geofence:
             with open(path) as f:
                 cfg = json.load(f)
             polygon = cfg["polygon"]
+            if cfg.get("frame") == "latlon":     # surveyed with RTK: [[lat, lon], ...] -> zone metres
+                polygon = [list(gcfg.latlon_to_zone(lat, lon)) for lat, lon in polygon]
             buffer_m = cfg.get("buffer_m", BUFFER_M) if buffer_m is None else buffer_m
         self.poly     = _checked_convex(np.asarray(polygon, dtype=float))
         self.centroid = self.poly.mean(axis=0)

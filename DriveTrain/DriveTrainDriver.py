@@ -390,8 +390,10 @@ class MotorDriver:
     # Receiver Functions
     # ------------------------------------------------------------------
     async def Drivetrain_GPSReceiver(self, data):
+        """[x, y] (old puck: alpha _gps_alpha) or [x, y, alpha] (RTK: alpha by fix, config/gps.py)."""
         gps = np.array(data, dtype=np.float64)
         gps_x, gps_y = gps[0], gps[1]
+        alpha = float(gps[2]) if gps.size > 2 else self._gps_alpha
 
         async with self._state_lock:
             if not self._gps_initialised:
@@ -401,8 +403,8 @@ class MotorDriver:
                 if self.Verbose:
                     print(f"[GPS ] First fix -- origin set: x={gps_x:.3f}  y={gps_y:.3f}")
             else:
-                self._dr_state[0] += self._gps_alpha * (gps_x - self._dr_state[0])
-                self._dr_state[1] += self._gps_alpha * (gps_y - self._dr_state[1])
+                self._dr_state[0] += alpha * (gps_x - self._dr_state[0])
+                self._dr_state[1] += alpha * (gps_y - self._dr_state[1])
                 if self.Verbose:
                     print(f"[GPS ] Nudge: gps=({gps_x:.3f}, {gps_y:.3f})  "
                           f"dr=({self._dr_state[0]:.3f}, {self._dr_state[1]:.3f})")
