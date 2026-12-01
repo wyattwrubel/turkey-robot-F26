@@ -10,6 +10,7 @@ from datetime import datetime
 
 from config.paths import ENCODER_LOG_DIR
 from DriveTrain.ProximityGuard import ProximityGuard
+from config import heading as hcfg
 
 
 class MotorDriver:
@@ -22,8 +23,12 @@ class MotorDriver:
           (|v_l - v_r| / avg_speed < _straight_threshold).
           During turns, encoder slip is too high to trust -- heading comes
           exclusively from the accelerometer.
-        - Accelerometer: directly sets theta as ground truth on every reading.
-          No filtering, no weighted blend -- whatever the IMU says is the angle.
+        - Heading (W1, config/heading.py): the IMU's heading CHANGES are added onto theta
+          (the BNO055 runs gyro-only, so its heading is relative to where it started). If the
+          IMU is missing or quiet for IMU_STALE_S, theta integrates from the wheels instead:
+          omega = (v_r - v_l) / ENCODER_TRACK_M. Switching between the two never jumps theta.
+          Theta starts at START_HEADING_DEG. (W26 set theta to the magnetometer heading
+          directly; the motors corrupt it, and with no IMU theta never changed at all.)
         - GPS (via Drivetrain_GPSReceiver, same interface as old UWB callback):
             * First fix ever: hard-sets x, y as the true origin.
             * Subsequent fixes: soft nudge -- pulls DR position toward GPS
@@ -140,7 +145,10 @@ class MotorDriver:
         self.EncoderLogging = EncoderLogging
 
         # -- Dead-reckoning state -------------------------------------
-        self._dr_state    = np.array([15.0, 75.0, 0], dtype=np.float64)
+        self._dr_state    = np.array([15.0, 75.0, np.radians(hcfg.START_HEADING_DEG)], dtype=np.float64)
+        self._imu_last    = None      # last IMU heading (rad), for deltas
+        self._imu_t       = None      # when it arrived (time.monotonic)
+        self.heading_source = "none"  # "imu" | "encoder" | "none" (sim drivetrain integrates itself)
         self._gps_initialised = False
 
         # -- Runtime state --------------------------------------------
@@ -404,11 +412,37 @@ class MotorDriver:
         await self.Drivetrain_GPSReceiver(data)
 
     async def Drivetrain_AccelReceiver(self, data):
-        theta = float(np.squeeze(data))
+        """IMU heading (rad, + = CCW). Its change since the last reading turns theta (W1)."""
+        theta_imu = float(np.squeeze(data))
         async with self._state_lock:
-            self._dr_state[2] = self._wrap(theta)
+            self._apply_imu_heading(theta_imu, time.monotonic())
         if self.Verbose:
-            print(f"[ACCEL] heading set: {np.degrees(theta):.1f}deg")
+            print(f"[IMU ] heading {np.degrees(theta_imu):.1f}deg -> "
+                  f"theta {np.degrees(self._dr_state[2]):.1f}deg")
+
+    def _apply_imu_heading(self, theta_imu: float, now: float) -> None:
+        if self._imu_last is not None and self._imu_t is not None and now - self._imu_t <= hcfg.IMU_STALE_S:
+            self._dr_state[2] = self._wrap(self._dr_state[2] + self._wrap(theta_imu - self._imu_last))
+        self._imu_last, self._imu_t = theta_imu, now
+        self._set_heading_source("imu")
+
+    def imu_fresh(self, now: float) -> bool:
+        return self._imu_t is not None and now - self._imu_t <= hcfg.IMU_STALE_S
+
+    def _encoder_heading(self, v_l: float, v_r: float, dt: float, now: float) -> None:
+        """While the IMU is missing or quiet, turn theta from the wheel speed difference."""
+        if self.imu_fresh(now):
+            return
+        omega = (v_r - v_l) / hcfg.ENCODER_TRACK_M
+        self._dr_state[2] = self._wrap(self._dr_state[2] + omega * dt)
+        self._set_heading_source("encoder")
+
+    def _set_heading_source(self, src: str) -> None:
+        if src != self.heading_source:
+            if not self.SimulatedData:
+                print(f"[HEADING] source: {src}"
+                      + (" (IMU missing or quiet; wheels give heading)" if src == "encoder" else ""))
+            self.heading_source = src
 
     async def ReadMotorPosition(self):
         if self.SimulatedData:
@@ -428,6 +462,7 @@ class MotorDriver:
             going_straight = self._is_driving_straight(v_l, v_r, self._straight_threshold)
 
             async with self._state_lock:
+                self._encoder_heading(v_l, v_r, dt, time.monotonic())
                 if going_straight:
                     self._dr_predict(v_l, v_r, dt)
                 state = self._dr_state.copy()

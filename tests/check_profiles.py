@@ -73,7 +73,8 @@ EXPECTED = {   # module -> flags it must be built with; absent = must not be bui
     "full":   {"VisionObject": {"Simulated": False}, "CanineDriver": {"Simulated": False},
                "MotorDriver": {"Simulated": False}, "TrajectoryTracker": {},
                "StatePlannerReceiver": {"gps_real": False}, "PositioningDriver": {"Simulation": True},
-               "IMUDriver": {"Simulation": True}, "Geofence": {"fix": "sim"}, "CDSControlServer": {}},
+               # W1: full defaults to the real IMU (gyro-only); Main.py falls back to wheels if absent
+               "IMUDriver": {"Simulation": False}, "Geofence": {"fix": "sim"}, "CDSControlServer": {}},
     "vision": {"VisionObject": {"Simulated": False}, "CDSControlServer": {}},
     "deter":  {"VisionObject": {"Simulated": False}, "CanineDriver": {"Simulated": False},
                "StatePlannerReceiver": {"deter_mode": True}, "CDSControlServer": {}},
