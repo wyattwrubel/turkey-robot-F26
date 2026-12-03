@@ -54,11 +54,12 @@ class Servo:
     # Legs were +-180 here, so a UI slider could send a leg to the motor's end stop (+-135) and
     # past the leg's mechanical range: on 11-17 Rear Right at -135 stalled and the servo rail
     # sagged until no servo responded. W26's poses never go past +-40 (PoseDriver), and W26's
-    # original slider range was +-45, so +-45 is known-safe. Widen only after measuring each leg's
-    # real mechanical range on the robot. UI sliders mirror these (script.js SERVO_DEFS);
+    # original slider range was +-45. Narrowed to +-38 on 2026-12-03 at Wyatt's call, for margin
+    # after the 11-17 stall killed the servo pack. Widen only after measuring each leg's real
+    # mechanical range on the robot. UI sliders mirror these (script.js SERVO_DEFS);
     # tests/check_ui.py fails if the two drift apart or a pose exceeds them.
-    Max_Leg_Command = 45
-    Min_Leg_Command = -45
+    Max_Leg_Command = 38
+    Min_Leg_Command = -38
 
     # ------------------------------------------------------------------
     # Head Specifications

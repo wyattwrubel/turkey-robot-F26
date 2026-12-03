@@ -169,10 +169,10 @@ class PoseDriver():
         # Motor Oscillation
         if(self.Verbose): print("PoseDriver: Activating ExcitedGait Oscillation")
         await asyncio.gather(
-            self.servos["FrontLeft"].servo_control_receiver("Oscillate", 40, -40, 1),
-            self.servos["FrontRight"].servo_control_receiver("Oscillate", -40, 40, 1),
-            self.servos["RearLeft"].servo_control_receiver("Oscillate", -40, 40, 1),
-            self.servos["RearRight"].servo_control_receiver("Oscillate", 40, -40, 1),
+            self.servos["FrontLeft"].servo_control_receiver("Oscillate", 38, -38, 1),
+            self.servos["FrontRight"].servo_control_receiver("Oscillate", -38, 38, 1),
+            self.servos["RearLeft"].servo_control_receiver("Oscillate", -38, 38, 1),
+            self.servos["RearRight"].servo_control_receiver("Oscillate", 38, -38, 1),
             self.servos["Head"].servo_control_receiver("Random", -45, 45, 1),
         )
 

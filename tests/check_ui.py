@@ -303,7 +303,7 @@ def check_servo_board_writes():
         async def publish(self, *_a, **_k):
             pass
 
-    junk = [-1e9, -200, -135, -46, -45.5, -45, 0, 45, 45.5, 46, 135, 200, 1e9,
+    junk = [-1e9, -200, -135, -46, -45, -38.5, -38, 0, 38, 38.5, 45, 46, 135, 200, 1e9,
             float("nan"), float("inf"), float("-inf"), "abc", None, "90"]
     poses = ["IdlePose", "AlertPose", "AggressivePose", "WalkGait", "ExcitedGait", "AlertStep", "HeadScan"]
     out = io.StringIO()
@@ -354,14 +354,14 @@ def check_servo_board_writes():
             cmd = (w + mmin - off) * (-1 if flip else 1)   # undo kit offset, calibration offset, flip
             if not -lim - 1e-9 <= cmd <= lim + 1e-9:
                 bad.append(f"{name} {cmd:.1f}")
-    check("servo board: every angle written stays inside the command limits (legs +-45, head +-60)",
+    check(f"servo board: every angle written stays inside the command limits (legs +-{SD.Servo.Max_Leg_Command}, head +-{SD.Servo.Max_Head_Command})",
           total > 300 and not bad, f"{total} writes" + (f"; over: {bad[:6]}" if bad else ""))
     check("servo board: every servo got written (all 5 channels exercised)",
           all(writes.get(ch) for ch in spec), str({spec[c][0]: len(writes.get(c, [])) for c in spec}))
     hit = {spec[c][0]: round(max(abs((w + spec[c][3] - spec[c][1]) * (-1 if spec[c][2] else 1))
                                   for w in writes.get(c, [0])), 3) for c in spec}
     check("servo board: out-of-range commands are clamped to the limit, not dropped",
-          all(v == (60 if n == "Head" else 45) for n, v in hit.items()), str(hit))
+          all(v == (SD.Servo.Max_Head_Command if n == "Head" else SD.Servo.Max_Leg_Command) for n, v in hit.items()), str(hit))
     check("servo board: NaN / inf / text / None are ignored, never written",
           "ignored non-finite angle" in out.getvalue() and "ignored non-numeric angle" in out.getvalue())
 
