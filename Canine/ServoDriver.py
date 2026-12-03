@@ -1,3 +1,4 @@
+import math
 import time
 from datetime import datetime
 
@@ -111,6 +112,17 @@ class Servo:
         self.SetAngle(0)
 
     def SetAngle(self, Angle):
+        # Every servo command in the code (UI sliders, poses, oscillate/random, the deter planner)
+        # ends here, and this is the only place that writes an angle to the board. Reject anything
+        # that isn't a finite number: NaN used to slip through min/max and land on +limit.
+        try:
+            Angle = float(Angle)
+        except (TypeError, ValueError):
+            print(f"ServoDriver: {self.Name}: ignored non-numeric angle {Angle!r}")
+            return
+        if not math.isfinite(Angle):
+            print(f"ServoDriver: {self.Name}: ignored non-finite angle {Angle!r}")
+            return
         clamped_angle = max(self.Min_Command_Angle, min(self.Max_Command_Angle, Angle))
         self.Current_Angle = clamped_angle
 

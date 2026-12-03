@@ -264,6 +264,108 @@ def check_servo_limits():
 PORT = 8000
 
 
+# ── 4b. Servo limits on the real write path: every angle that reaches the board ─────────────
+def check_servo_board_writes():
+    """12-03, his ask: no command from anywhere may push a servo past its limit (a stalled leg
+    killed the servo pack on 11-17). Drive the REAL (non-simulated) driver against a fake board
+    and check every angle actually written, from UI messages (including junk), the planner's
+    System messages and every W26 pose, oscillating ones included."""
+    import math, types
+    import Main  # noqa: F401  (puts Canine/ on the path, as on the robot)
+    from Canine.CanineDriver import CanineDriver
+    SD = sys.modules["ServoDriver"]
+    PD = sys.modules["PoseDriver"].PoseDriver
+
+    writes = {}
+    class FakeServo:
+        def __init__(self, ch):
+            self.ch = ch
+        def set_pulse_width_range(self, lo, hi):
+            pass
+        @property
+        def angle(self):
+            return None
+        @angle.setter
+        def angle(self, v):
+            writes.setdefault(self.ch, []).append(v)
+    class FakeKit:
+        def __init__(self, channels, i2c):
+            self.servo = [FakeServo(c) for c in range(channels)]
+    fakes = {"board": types.SimpleNamespace(SCL=3, SDA=2),
+             "busio": types.SimpleNamespace(I2C=lambda scl, sda: object()),
+             "adafruit_servokit": types.SimpleNamespace(ServoKit=FakeKit)}
+    saved = {k: sys.modules.get(k) for k in fakes}
+    saved_kit = SD._kit
+    sys.modules.update(fakes)
+    SD._kit = None
+
+    class Pub:
+        async def publish(self, *_a, **_k):
+            pass
+
+    junk = [-1e9, -200, -135, -46, -45.5, -45, 0, 45, 45.5, 46, 135, 200, 1e9,
+            float("nan"), float("inf"), float("-inf"), "abc", None, "90"]
+    poses = ["IdlePose", "AlertPose", "AggressivePose", "WalkGait", "ExcitedGait", "AlertStep", "HeadScan"]
+    out = io.StringIO()
+
+    async def drive(dog):
+        for name in ("FrontLeft", "FrontRight", "RearLeft", "RearRight", "Head"):
+            for v in junk:
+                await dog.CanineDriver_Receiver({"Id": "UI", "Type": "Servo", "Name": name, "Data": v})
+                await asyncio.sleep(0.002)
+        await dog.CanineDriver_Receiver({"Id": "UnlockUI"})
+        for v in (-500, 500):   # the deter planner's path
+            await dog.CanineDriver_Receiver({"Id": "System", "Type": "Servo", "Name": "Head", "Data": v})
+            await asyncio.sleep(0.002)
+        for pose in poses:      # let oscillating/random poses run through full cycles
+            await dog.CanineDriver_Receiver({"Id": "System", "Type": "Pose", "Data": pose})
+            await asyncio.sleep(1.2)
+        for sc in dog.PoseDriver.servos.values():
+            if sc._task:
+                sc._task.cancel()
+        await asyncio.sleep(0.01)
+
+    try:
+        with contextlib.redirect_stdout(out):
+            dog = CanineDriver(Pub(), Pub(), Simulated=False)
+            asyncio.run(drive(dog))
+    finally:
+        SD._kit = saved_kit
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+    spec = {  # channel: (name, offset, flipped, motor min, command limit)
+        PD.Front_Left_Pin:  ("FrontLeft",  PD.Front_Left_Offset,  True,  SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
+        PD.Front_Right_Pin: ("FrontRight", PD.Front_Right_Offset, False, SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
+        PD.Rear_Left_Pin:   ("RearLeft",   PD.Rear_Left_Offset,   True,  SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
+        PD.Rear_Right_Pin:  ("RearRight",  PD.Rear_Right_Offset,  False, SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
+        PD.Head_Pin:        ("Head",       PD.Head_Offset,        True,  SD.Servo.Head_Motor_Min_Angle, SD.Servo.Max_Head_Command),
+    }
+    total, bad = 0, []
+    for ch, (name, off, flip, mmin, lim) in spec.items():
+        for w in writes.get(ch, []):
+            total += 1
+            if w is None or not math.isfinite(w):
+                bad.append(f"{name} wrote {w}")
+                continue
+            cmd = (w + mmin - off) * (-1 if flip else 1)   # undo kit offset, calibration offset, flip
+            if not -lim - 1e-9 <= cmd <= lim + 1e-9:
+                bad.append(f"{name} {cmd:.1f}")
+    check("servo board: every angle written stays inside the command limits (legs +-45, head +-60)",
+          total > 300 and not bad, f"{total} writes" + (f"; over: {bad[:6]}" if bad else ""))
+    check("servo board: every servo got written (all 5 channels exercised)",
+          all(writes.get(ch) for ch in spec), str({spec[c][0]: len(writes.get(c, [])) for c in spec}))
+    hit = {spec[c][0]: round(max(abs((w + spec[c][3] - spec[c][1]) * (-1 if spec[c][2] else 1))
+                                  for w in writes.get(c, [0])), 3) for c in spec}
+    check("servo board: out-of-range commands are clamped to the limit, not dropped",
+          all(v == (60 if n == "Head" else 45) for n, v in hit.items()), str(hit))
+    check("servo board: NaN / inf / text / None are ignored, never written",
+          "ignored non-finite angle" in out.getvalue() and "ignored non-numeric angle" in out.getvalue())
+
+
 def port_open():
     with socket.socket() as s:
         s.settimeout(0.3)
@@ -370,6 +472,7 @@ def main():
     args = ap.parse_args()
     check_states()
     check_servo_limits()
+    check_servo_board_writes()
     check_sites()
     check_sources()
     check_presentation_extras()
