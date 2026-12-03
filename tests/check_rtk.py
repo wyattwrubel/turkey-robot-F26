@@ -94,6 +94,36 @@ check("rate 200 ms (5 Hz) and GGA on USB every epoch",
       payload[4:8] == (0x30210001).to_bytes(4, "little") and int.from_bytes(payload[8:10], "little") == 200
       and payload[10:14] == (0x209100BD).to_bytes(4, "little") and payload[14] == 1)
 
+# Golden bytes (2026-12-03): keys checked against pyubx2 ubxtypes_configdb.py and SparkFun
+# u-blox_config_keys.h; CFG-VALSET = class 0x06 id 0x8A, payload version 0, layers 0x01 (RAM),
+# 2 reserved, then key (U4 LE) + value. Checksum recomputed here with a separate Fletcher loop.
+GOLDEN_5HZ = bytes.fromhex("b5 62 06 8a 19 00 00 01 00 00 01 00 21 30 c8 00 bd 00 91 20 01"
+                           " 04 00 77 10 01 02 00 78 10 01 4a 95")
+check("startup VALSET at 5 Hz is byte-for-byte the hand-checked message", pkt == GOLDEN_5HZ, pkt.hex(" "))
+ca = cb = 0
+for byte_ in GOLDEN_5HZ[2:-2]:
+    ca = (ca + byte_) % 256
+    cb = (cb + ca) % 256
+check("golden message's checksum is right (independent Fletcher)", GOLDEN_5HZ[-2:] == bytes([ca, cb]))
+check("also enables RTCM3 input and NMEA output on USB (both 1)",
+      payload[15:19] == (0x10770004).to_bytes(4, "little") and payload[19] == 1
+      and payload[20:24] == (0x10780002).to_bytes(4, "little") and payload[24] == 1)
+too_fast = Nmea.startup_config(1000.0)[6:-2]
+check("a silly rate is floored at 50 ms (20 Hz)", int.from_bytes(too_fast[8:10], "little") == 50)
+
+def ack_pkt(kind, cls=0x06, mid=0x8A):
+    body = bytes([0x05, 0x01 if kind == "ACK" else 0x00, 0x02, 0x00, cls, mid])
+    return b"\xB5\x62" + body + Nmea.ubx_checksum(body)
+gga_line = b"$GNGGA,120000.00,4217.6852,N,08342.7579,W,4,12,0.6,270.0,M,-34.0,M,1.0,0000*00\r\n"
+acks, rest = Nmea.parse_ubx_acks(ack_pkt("ACK") + gga_line)
+check("ACK-ACK for CFG-VALSET found and stripped from a glued NMEA line",
+      acks == [("ACK", 0x06, 0x8A)] and rest == gga_line, f"{acks} {rest[:12]!r}")
+acks, _ = Nmea.parse_ubx_acks(b"junk" + ack_pkt("NAK"))
+check("ACK-NAK recognised", acks == [("NAK", 0x06, 0x8A)])
+bad = bytearray(ack_pkt("ACK")); bad[-1] ^= 0xFF
+acks, rest = Nmea.parse_ubx_acks(bytes(bad))
+check("an ACK with a bad checksum is not trusted", acks == [] and rest == bytes(bad))
+
 
 # 4. NTRIP against a local caster ────────────────────────────────────────────
 RTCM = bytes(range(256)) * 20          # 5120 bytes of "corrections"
@@ -193,6 +223,22 @@ fixes = []
 port, pub = FakeF9P(), Pub()
 rtk = RtkGps(pub, on_fix=fixes.append, port=port, ntrip=False, log=lambda *a: None)
 check("startup sends the UBX config first", port.written and port.written[0] == Nmea.startup_config(gcfg.RTK_RATE_HZ))
+
+class RawPort(FakeF9P):
+    def __init__(self, raw_lines):
+        super().__init__()
+        self.raw = list(raw_lines)
+    def readline(self):
+        return self.raw.pop(0) if self.raw else b""
+
+for kind in ("ACK", "NAK"):
+    logged = []
+    rp = RawPort([ack_pkt(kind) + gga_line])
+    r2 = RtkGps(None, port=rp, ntrip=False, log=logged.append)
+    line = r2._readline()
+    check(f"RtkGps logs the F9P's {kind} and keeps the GGA glued after it",
+          r2.config_ack == kind and line.startswith("$GNGGA")
+          and any(("accepted" if kind == "ACK" else "REJECTED") in m for m in logged), f"{logged[-1:]}")
 lat, lon = gcfg.zone_to_latlon(20.0, 60.0)
 asyncio.run(rtk.handle_line(gga(lat, lon, 4)))
 p = pub.got[-1]

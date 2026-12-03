@@ -34,6 +34,7 @@ class RtkGps:
         self.last_gga_line = None
         self.last_pos_t = None
         self.n_fixes = 0
+        self.config_ack = None         # "ACK" / "NAK" once the F9P answers the startup VALSET
         if port is None:
             import serial
             port = serial.Serial(gcfg.RTK_DEVICE, 115200, timeout=1.0)
@@ -77,6 +78,14 @@ class RtkGps:
 
     def _readline(self):
         raw = self.ser.readline()
+        if raw and b"\xB5\x62" in raw:
+            acks, raw = Nmea.parse_ubx_acks(raw)
+            for kind, cls, msg_id in acks:
+                if (cls, msg_id) == (0x06, 0x8A):
+                    self.config_ack = kind
+                    self.log("[RTK] F9P accepted the startup settings (ACK)" if kind == "ACK" else
+                             "[RTK] !!! F9P REJECTED the startup settings (NAK): rate/GGA/RTCM input "
+                             "are the receiver's own defaults")
         return raw.decode("ascii", errors="replace") if raw else ""
 
     async def _reader(self):
