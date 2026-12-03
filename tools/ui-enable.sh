@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # ui-enable: start the robot UI in deter mode and open it in your browser. Run on your laptop.
 #
-#   ui-enable              deter mode (camera + detector + dog head/bark, no wheels), ops page
-#   ui-enable --present    same, serving the projector page (no zone map, no candidate boxes)
+#   ui-enable              deter mode (camera + detector + dog head/bark, no wheels), serving the
+#                          presentation page (UserInterface/WebsitePresent: no zone map, no
+#                          candidate boxes, fps and turkey status over the camera)
+#   ui-enable --ops        same, serving the full operator page instead
 #   ui-enable --link       print the link only, don't open a browser
 #   ui-disable             stop it
 #
@@ -19,13 +21,14 @@
 #   turkeybot, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
 set -u
 
-UI_PAGE="ops"
+UI_PAGE="present"
 OPEN_BROWSER=1
 for arg in "$@"; do
   case "$arg" in
+    --ops) UI_PAGE="ops" ;;
     --present) UI_PAGE="present" ;;
     --link) OPEN_BROWSER=0 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
