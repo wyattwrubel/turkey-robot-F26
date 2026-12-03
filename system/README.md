@@ -6,9 +6,9 @@ one is a deliberate step.
 
 | File here | Lives on the Pi at | Why it matters |
 |---|---|---|
-| `udev/99-motor-drivers.rules` | `/etc/udev/rules.d/` | Names the RoboClaws `ttyMotor0`–`3` by **physical hub port** (`3-1.1` … `3-1.4`). Swapping two RoboClaw cables on the hub swaps which wheel gets which command. A different hub changes the paths. |
+| `udev/99-motor-drivers.rules` | `/etc/udev/rules.d/` | Names the RoboClaws (03eb:2404) `ttyMotor0`–`3` by **which port of the USB hub** they're in: hub port 1 = front-left … 4 = rear-right. **The hub can go in any of the Pi's four ports** (since 2026-12-03; before that only Pi port `3-1`). Swapping two RoboClaw cables on the hub swaps which wheel gets which command, so label them. A RoboClaw plugged straight into the Pi gets no name and the drivetrain refuses to start. Hidden from ModemManager. |
 | `udev/99-usb-serial.rules` | `/etc/udev/rules.d/` | `/dev/ttyGPS` = the Prolific PL2303 GPS puck (067b:23a3, serial `A;AUb144J08`); `/dev/ttyLidar` = the Hokuyo UTM-30LX (15d1:0000) (installed 2026-12-01); `/dev/ttyRTK` = the u-blox ZED-F9P (1546:01a9), **not yet installed**. LiDAR and F9P are hidden from ModemManager. Install: copy the file, then `sudo udevadm control --reload && sudo udevadm trigger` |
-| `udev/99-usb-devices.rules` | `/etc/udev/rules.d/` | `/dev/video_camera` = the webcam, only in Pi USB port `3-2` |
+| `udev/99-usb-devices.rules` | `/etc/udev/rules.d/` | `/dev/video_camera` = the webcam (0c45:6366), **in any Pi USB port** (since 2026-12-03; before that only port `3-2`) |
 | `udev/99-hailo.rules` | `/etc/udev/rules.d/` | Keeps the Hailo AI Hat's PCIe link powered |
 | `udev/99-rpi-keyboard.rules` | `/etc/udev/rules.d/` | Stock Raspberry Pi OS file |
 | `config.txt` | `/boot/firmware/` | I2C bus 1 on (PCA9685 servo driver, 0x40) and a second I2C bus on GPIO 14/15 (`i2c3`, BNO055 IMU, 0x28); PCIe Gen 2 for the AI Hat |

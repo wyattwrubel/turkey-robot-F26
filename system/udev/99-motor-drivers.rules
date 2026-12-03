@@ -1,4 +1,14 @@
-SUBSYSTEM=="tty", KERNELS=="3-1.1:1.0", SYMLINK+="ttyMotor0"
-SUBSYSTEM=="tty", KERNELS=="3-1.2:1.0", SYMLINK+="ttyMotor1"
-SUBSYSTEM=="tty", KERNELS=="3-1.3:1.0", SYMLINK+="ttyMotor2"
-SUBSYSTEM=="tty", KERNELS=="3-1.4:1.0", SYMLINK+="ttyMotor3"
+# RoboClaw Solo motor controllers (03eb:2404) -> /dev/ttyMotor0-3, named by which port of the
+# USB HUB they sit in. The hub can go in ANY of the Pi's four ports; the four RoboClaw cables
+# must stay in their hub ports (label them):
+#   hub port 1 = ttyMotor0 = front-left    hub port 2 = ttyMotor1 = front-right
+#   hub port 3 = ttyMotor2 = rear-left     hub port 4 = ttyMotor3 = rear-right
+# Swapping two cables on the hub swaps which wheel gets which command. A RoboClaw plugged
+# straight into a Pi port (not the hub) gets no name, so the drivetrain refuses to start.
+# Kernel names are <usb2 bus>-<pi port>.<hub port>:1.0; the Pi 5's USB 2 buses are 1 and 3, its
+# root ports 1 and 2. Until 2026-12-03 these were fixed to Pi port 3-1 and had no ID check.
+# ModemManager must not probe them (it sends modem commands to any new serial device).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].1:1.0", SYMLINK+="ttyMotor0", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].2:1.0", SYMLINK+="ttyMotor1", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].3:1.0", SYMLINK+="ttyMotor2", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].4:1.0", SYMLINK+="ttyMotor3", ENV{ID_MM_DEVICE_IGNORE}="1"
