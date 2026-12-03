@@ -63,7 +63,7 @@ if [ -n "$RUNNING" ]; then
   echo "ALREADY $RUNNING"
   exit 0
 fi
-nohup setsid UserInterface/.venv/bin/python Main.py --profile deter --ui '"$UI_PAGE"' \
+nohup setsid UserInterface/.venv/bin/python -u Main.py --profile deter --ui '"$UI_PAGE"' \
   > ~/ME450/ui-enable.log 2>&1 < /dev/null &
 echo $! > ~/ME450/ui-enable.pid
 echo "STARTED pid $!"
@@ -95,6 +95,11 @@ if ! up; then
 fi
 
 echo "UI is up: $URL"
+# The UI sliders echo commanded angles even when the servos are simulated, so say it here.
+if ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -q "Servo board not answering" ~/ME450/ui-enable.log' 2>/dev/null; then
+  echo "WARNING: the servo board didn't answer at startup, so the servos are SIMULATED (sliders move nothing)."
+  echo "  Check the servo board's 4 wires, then ui-disable and ui-enable again."
+fi
 echo "Keep this tab in the foreground: a hidden or closed tab trips the 1 s heartbeat E-stop."
 if [ "$OPEN_BROWSER" = 1 ]; then
   if command -v open >/dev/null; then open "$URL"
