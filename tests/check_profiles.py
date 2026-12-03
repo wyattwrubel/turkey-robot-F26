@@ -163,6 +163,98 @@ def check_canine_fallback():
           dog is not None and hasattr(dog, "Audio") and "BarkShort" in dog.Audio.sounds)
 
 
+# ── 5. Servo I2C retries: a transfer that fails after the bus idles is repeated ──
+def check_servo_retry():
+    """12-03: the first transfers to the servo board after an idle bus fail (lost arbitration),
+    so ServoKit's probe failed on every start and Main.py ran with simulated servos."""
+    import contextlib, io, types
+    import Main  # noqa: F401  (puts Canine/ on the path the way Main.py does)
+    SD = sys.modules["ServoDriver"]
+    orig = (SD.I2C_RETRY_S, SD._kit, SD._get_kit)
+    SD.I2C_RETRY_S = 0
+    try:
+        calls = []
+        def flaky(n_fail, exc=OSError):
+            def f():
+                calls.append(1)
+                if len(calls) <= n_fail:
+                    raise exc(121, "Remote I/O error") if exc is OSError else exc("No I2C device at address: 0x40")
+                return "ok"
+            return f
+
+        calls.clear()
+        check("retry: 3 failed transfers then success returns on try 4",
+              SD._i2c_retry(flaky(3)) == ("ok", 4))
+        calls.clear()
+        try:
+            SD._i2c_retry(flaky(99)); gave_up = False
+        except OSError:
+            gave_up = True
+        check(f"retry: gives up and re-raises after {SD.I2C_ATTEMPTS} tries",
+              gave_up and len(calls) == SD.I2C_ATTEMPTS, f"{len(calls)} tries")
+        calls.clear()
+        try:
+            SD._i2c_retry(flaky(1, ValueError)); raised_first = False
+        except ValueError:
+            raised_first = True
+        check("retry: a ValueError (e.g. angle out of range) is not retried at runtime",
+              raised_first and len(calls) == 1)
+
+        # _get_kit: ServoKit's probe raises ValueError twice (the idle-bus failure), then works
+        class FakeServo:
+            def __init__(self):
+                self.writes, self.fail_next = [], 0
+            def set_pulse_width_range(self, lo, hi):
+                pass
+            @property
+            def angle(self):
+                return self.writes[-1] if self.writes else None
+            @angle.setter
+            def angle(self, v):
+                if self.fail_next:
+                    self.fail_next -= 1
+                    raise OSError(121, "Remote I/O error")
+                self.writes.append(v)
+
+        kit_tries = []
+        class FakeKit:
+            def __init__(self, channels, i2c):
+                kit_tries.append(1)
+                if len(kit_tries) <= 2:
+                    raise ValueError("No I2C device at address: 0x40")
+                self.servo = [FakeServo() for _ in range(channels)]
+
+        fakes = {"board": types.SimpleNamespace(SCL=3, SDA=2),
+                 "busio": types.SimpleNamespace(I2C=lambda scl, sda: object()),
+                 "adafruit_servokit": types.SimpleNamespace(ServoKit=FakeKit)}
+        saved = {k: sys.modules.get(k) for k in fakes}
+        sys.modules.update(fakes)
+        SD._kit, SD._get_kit = None, orig[2]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                kit = SD._get_kit()
+                s = SD.Servo("RearRight", "Leg", 3, -18, False, Simulated=False)
+                kit.servo[3].fail_next = 2          # a slider move after a pause
+                s.SetAngle(10)
+                s.close()
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        check("servo board probe failing twice: kit still built (no fallback to simulated)",
+              len(kit_tries) == 3 and "answered on try 3" in out.getvalue(), out.getvalue().strip()[:80])
+        w = kit.servo[3].writes
+        check("a slider move whose first 2 transfers fail still reaches the servo",
+              len(w) >= 2 and w[1] == 10 + -18 + 135, f"writes {w}")
+        check("close() releases the servo (angle None), not kit angle 0 (= -135 deg end stop)",
+              w[-1] is None, f"writes {w}")
+    finally:
+        SD.I2C_RETRY_S, SD._kit, SD._get_kit = orig
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", type=float, default=60.0, metavar="SECONDS")
@@ -170,6 +262,7 @@ if __name__ == "__main__":
     check_paths()
     check_profiles()
     check_canine_fallback()
+    check_servo_retry()
     check_sim(a.sim)
     print(f"\n{'ALL PASS' if not FAILS else f'{FAILS} FAILED'}")
     sys.exit(1 if FAILS else 0)

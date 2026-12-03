@@ -1,13 +1,41 @@
+import time
 from datetime import datetime
 
 # Only import and initialize the kit if not in simulation mode
 _kit = None
 
+# I2C retries (2026-12-03). On the robot, the first few transfers to the servo board after the
+# bus has been idle fail (kernel: "i2c_designware ... lost arbitration"), then work once the bus
+# is busy; transfers to the UPS HAT (E) at 0x2D on the same bus never fail. Without retries,
+# ServoKit's very first transfer (its probe) failed on every start, so Main.py fell back to
+# simulated servos, and the first slider move after a pause would be dropped. A failed transfer
+# lost arbitration before the board acknowledged, so repeating it is safe.
+I2C_ATTEMPTS = 10
+I2C_RETRY_S = 0.02
+
+
+def _i2c_retry(action, errors=(OSError,)):
+    """Run action(); on an I2C error, wait I2C_RETRY_S and try again, up to I2C_ATTEMPTS times.
+    Returns (result, attempts used). Re-raises the last error if every attempt fails."""
+    for attempt in range(1, I2C_ATTEMPTS + 1):
+        try:
+            return action(), attempt
+        except errors:
+            if attempt == I2C_ATTEMPTS:
+                raise
+            time.sleep(I2C_RETRY_S)
+
+
 def _get_kit():
     global _kit
     if _kit is None:
+        import board
+        import busio
         from adafruit_servokit import ServoKit
-        _kit = ServoKit(channels=16)
+        bus = busio.I2C(board.SCL, board.SDA)
+        # ServoKit's probe raises ValueError("No I2C device at address") when its transfer fails
+        _kit, tries = _i2c_retry(lambda: ServoKit(channels=16, i2c=bus), errors=(OSError, ValueError))
+        print(f"[SERVO] Servo board (PCA9685) answered" + (f" on try {tries}" if tries > 1 else ""))
     return _kit
 
 
@@ -75,7 +103,9 @@ class Servo:
 
         if not self.Simulated:
             kit = _get_kit()
-            kit.servo[self.Channel_Pin].set_pulse_width_range(self.Motor_Min_Pulse, self.Motor_Max_Pulse)
+            # first access to kit.servo[n] reads the board's frequency over I2C
+            _i2c_retry(lambda: kit.servo[self.Channel_Pin].set_pulse_width_range(
+                self.Motor_Min_Pulse, self.Motor_Max_Pulse))
             kit.servo[self.Channel_Pin].actuation_range = self.Motor_Max_Angle - self.Motor_Min_Angle
 
         self.SetAngle(0)
@@ -96,11 +126,14 @@ class Servo:
         effective_angle = max(self.Motor_Min_Angle, min(self.Motor_Max_Angle, effective_angle))
 
         kit_angle = effective_angle - self.Motor_Min_Angle
-        _get_kit().servo[self.Channel_Pin].angle = kit_angle
+        _i2c_retry(lambda: setattr(_get_kit().servo[self.Channel_Pin], "angle", kit_angle))
 
     def close(self):
         if self.Simulated:
             if self.Verbose:
                 print(f"[SIM] {self.Name}: close called")
             return
-        _get_kit().servo[self.Channel_Pin].angle = 0
+        # Release the servo (no pulses, it goes limp). This set .angle = 0 until 2026-12-03, which
+        # is kit angle 0 = the motor's minimum (-135 deg on a leg, the 11-17 stall); nothing calls
+        # close() today, so it never ran.
+        _i2c_retry(lambda: setattr(_get_kit().servo[self.Channel_Pin], "angle", None))
