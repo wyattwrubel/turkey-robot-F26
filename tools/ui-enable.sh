@@ -6,6 +6,9 @@
 #                          candidate boxes, fps and turkey status over the camera)
 #   ui-enable --ops        same, serving the full operator page instead
 #   ui-enable --link       print the link only, don't open a browser
+#   ui-enable --model v1   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
+#                          v2 = f26_turkey_v2 (adds people + other birds). No --model = Vision's own
+#                          default (v2 if it's on the Pi). Combine freely: ui-enable --ops --model v1
 #   ui-disable             stop it
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
@@ -23,15 +26,26 @@ set -u
 
 UI_PAGE="present"
 OPEN_BROWSER=1
+MODEL=""
+EXPECT_MODEL=0
 for arg in "$@"; do
+  if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
     --ops) UI_PAGE="ops" ;;
     --present) UI_PAGE="present" ;;
     --link) OPEN_BROWSER=0 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --model) EXPECT_MODEL=1; continue ;;
+    --model=*) MODEL="${arg#--model=}" ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
+[ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1 or v2" >&2; exit 2; }
+case "$MODEL" in
+  "") MODEL_ENV="" ;;
+  v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
+  *) echo "ui-enable: unknown model '$MODEL' (use v1 or v2)" >&2; exit 2 ;;
+esac
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
 CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
@@ -63,7 +77,11 @@ if [ -n "$RUNNING" ]; then
   echo "ALREADY $RUNNING"
   exit 0
 fi
-nohup setsid UserInterface/.venv/bin/python -u Main.py --profile deter --ui '"$UI_PAGE"' \
+if [ -n "'"$MODEL"'" ] && [ ! -f ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef ]; then
+  echo "NOMODEL ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef"
+  exit 0
+fi
+'"$MODEL_ENV"' nohup setsid UserInterface/.venv/bin/python -u Main.py --profile deter --ui '"$UI_PAGE"' \
   > ~/ME450/ui-enable.log 2>&1 < /dev/null &
 echo $! > ~/ME450/ui-enable.pid
 echo "STARTED pid $!"
@@ -71,12 +89,15 @@ echo "STARTED pid $!"
 OUT=$(ssh "${SSH_OPTS[@]}" "$TARGET" "$REMOTE") || { echo "ui-enable: starting Main.py failed: $OUT" >&2; exit 1; }
 
 case "$OUT" in
+  NOMODEL*)
+    echo "ui-enable: model file not on the Pi: ${OUT#NOMODEL }" >&2
+    exit 1 ;;
   ALREADY*)
     echo "Main.py is already running on the robot:"
     echo "  ${OUT#ALREADY }"
-    echo "  (not restarted; run ui-disable first to change mode)" ;;
+    echo "  (not restarted; run ui-disable first to change mode or model)" ;;
   STARTED*)
-    echo "Started deter mode (${OUT#STARTED }), page: $UI_PAGE. Waiting for the UI..." ;;
+    echo "Started deter mode (${OUT#STARTED }), page: $UI_PAGE, model: ${MODEL:-default}. Waiting for the UI..." ;;
 esac
 
 for _ in $(seq 1 45); do
@@ -95,6 +116,9 @@ if ! up; then
 fi
 
 echo "UI is up: $URL"
+# Which model Vision actually loaded (from its startup line in the log)
+LOADED=$(ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -o "model=[^,]*" ~/ME450/ui-enable.log | head -1' 2>/dev/null)
+[ -n "$LOADED" ] && echo "Detection ${LOADED/=/: }"
 # The UI sliders echo commanded angles even when the servos are simulated, so say it here.
 if ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -q "Servo board not answering" ~/ME450/ui-enable.log' 2>/dev/null; then
   echo "WARNING: the servo board didn't answer at startup, so the servos are SIMULATED (sliders move nothing)."
