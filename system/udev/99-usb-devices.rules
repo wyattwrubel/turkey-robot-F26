@@ -1,1 +1,4 @@
-SUBSYSTEM=="video4linux", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="6366", KERNELS=="3-2", ATTR{index}=="0", SYMLINK+="video_camera"
+# Webcam (Microdia "Vitade AF", 0c45:6366) -> /dev/video_camera, in ANY Pi USB port.
+# Matched by its USB ID (it's the only camera); index 0 is the capture node, not metadata.
+# Until 2026-12-03 this also required KERNELS=="3-2", so it only worked in one socket.
+SUBSYSTEM=="video4linux", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="6366", ATTR{index}=="0", SYMLINK+="video_camera"
