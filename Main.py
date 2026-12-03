@@ -32,6 +32,7 @@ import contextlib
 import logging
 import operator
 import os
+import signal
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -374,7 +375,18 @@ async def main(args):
             PositionDriver.stop()
 
 
+def _restore_ctrl_c():
+    """ui-enable starts Main.py in the background with nohup/setsid, and a background job from a
+    non-interactive shell starts with SIGINT ignored; Python keeps it ignored. So ui-disable's
+    SIGINT did nothing, it waited 15 s and fell back to SIGTERM, and the clean shutdown below
+    (camera + Hailo released, RoboClaws to duty 0) never ran (2026-12-03). Put Ctrl-C back.
+    (SIGTERM is left alone: uvicorn captures and re-raises it, and ui-disable only uses it as a
+    last resort.)"""
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 if __name__ == "__main__":
+    _restore_ctrl_c()
     try:
         asyncio.run(main(parse_args()))
     except KeyboardInterrupt:
