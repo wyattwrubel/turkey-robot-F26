@@ -5,10 +5,13 @@
 #   hub port 3 = ttyMotor2 = rear-left     hub port 4 = ttyMotor3 = rear-right
 # Swapping two cables on the hub swaps which wheel gets which command. A RoboClaw plugged
 # straight into a Pi port (not the hub) gets no name, so the drivetrain refuses to start.
-# Kernel names are <usb2 bus>-<pi port>.<hub port>:1.0; the Pi 5's USB 2 buses are 1 and 3, its
-# root ports 1 and 2. Until 2026-12-03 these were fixed to Pi port 3-1 and had no ID check.
+# Kernel names are <usb2 bus>-<pi port>.<hub port> (the RoboClaw's USB device); the Pi 5's USB 2
+# buses are 1 and 3, its root ports 1 and 2. Until 2026-12-03 these were fixed to Pi port 3-1 and
+# had no ID check. udev needs every ATTRS/KERNELS key in a rule to match the SAME parent device,
+# so KERNELS names the USB device (3-2.1), where idVendor/idProduct live, not its interface
+# (3-2.1:1.0). The first any-port version (12-03 ~15:45) matched the interface and named nothing.
 # ModemManager must not probe them (it sends modem commands to any new serial device).
-SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].1:1.0", SYMLINK+="ttyMotor0", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].2:1.0", SYMLINK+="ttyMotor1", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].3:1.0", SYMLINK+="ttyMotor2", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].4:1.0", SYMLINK+="ttyMotor3", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].1", SYMLINK+="ttyMotor0", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].2", SYMLINK+="ttyMotor1", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].3", SYMLINK+="ttyMotor2", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="2404", KERNELS=="[13]-[12].4", SYMLINK+="ttyMotor3", ENV{ID_MM_DEVICE_IGNORE}="1"
