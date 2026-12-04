@@ -80,9 +80,12 @@ class PanelCamera:
                     timeout=TIMEOUT,
                 )
             except asyncio.TimeoutError:
-                # No new frame — send an empty boundary so the TCP connection
-                # doesn't idle-timeout on the ESP32 AP
-                yield b"--frame\r\n\r\n"
+                # No new frame: resend the last one to keep the connection alive. (This sent an
+                # empty part until 2026-12-03; browsers show that as a broken image and the page
+                # then opened another /camera connection each time, until the browser's
+                # 6-per-host limit was full and the video stayed dark.)
+                if self._current_frame:
+                    yield BOUNDARY + self._current_frame + TAIL
                 continue
 
             frame = self._current_frame

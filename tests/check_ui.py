@@ -405,6 +405,23 @@ def check_servo_board_writes():
           "ignored non-finite angle" in out.getvalue() and "ignored non-numeric angle" in out.getvalue())
 
 
+# ── Camera stream keepalive: a full frame, never an empty part (12-03) ───────
+def check_camera_keepalive():
+    from Camera import PanelCamera
+    cam = PanelCamera()
+    cam._current_frame = b"\xff\xd8fakejpeg\xff\xd9"
+
+    async def two_parts():
+        gen = cam._mjpeg_generator()
+        first = await gen.__anext__()
+        second = await asyncio.wait_for(gen.__anext__(), timeout=7)     # no new frame: keepalive
+        await gen.aclose()
+        return first, second
+    first, second = asyncio.run(two_parts())
+    check("camera stream keepalive resends the last frame (an empty part broke the <img>)",
+          b"image/jpeg" in second and cam._current_frame in second, repr(second[:40]))
+
+
 def port_open():
     with socket.socket() as s:
         s.settimeout(0.3)
@@ -515,6 +532,7 @@ def main():
     check_states()
     check_servo_limits()
     check_servo_board_writes()
+    check_camera_keepalive()
     check_sites()
     check_sources()
     check_presentation_extras()
