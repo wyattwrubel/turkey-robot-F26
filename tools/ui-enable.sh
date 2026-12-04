@@ -9,10 +9,14 @@
 #   ui-enable --model v1   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds). No --model = Vision's own
 #                          default (v2 if it's on the Pi). Combine freely: ui-enable --ops --model v1
+#   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: joystick,
+#                          wheel sliders, AUTO chase). Serves the operator page (--present to
+#                          override). Asks you to type "drive" first (--yes skips it), and refuses
+#                          unless all four RoboClaws are on USB (drivetrain battery on).
 #   ui-disable             stop it
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
-# `Main.py --profile deter` on the Pi in the background (it keeps running after this exits),
+# `Main.py --profile deter` (or `full` with --full) on the Pi in the background (it keeps running after this exits),
 # waits for port 8000, then opens http://<robot>:8000. If Main.py is already running, it just
 # opens the page and says which mode is running.
 #
@@ -24,10 +28,12 @@
 #   turkeybot, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
 set -u
 
-UI_PAGE="present"
+UI_PAGE=""
 OPEN_BROWSER=1
 MODEL=""
 EXPECT_MODEL=0
+PROFILE="deter"
+ASSUME_YES=0
 for arg in "$@"; do
   if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
@@ -36,7 +42,9 @@ for arg in "$@"; do
     --link) OPEN_BROWSER=0 ;;
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --full) PROFILE="full" ;;
+    --yes) ASSUME_YES=1 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -46,6 +54,17 @@ case "$MODEL" in
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
   *) echo "ui-enable: unknown model '$MODEL' (use v1 or v2)" >&2; exit 2 ;;
 esac
+# Page: the presentation page for deter, the operator page (driving controls) for full.
+[ -z "$UI_PAGE" ] && { [ "$PROFILE" = "full" ] && UI_PAGE="ops" || UI_PAGE="present"; }
+
+if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then
+  echo "FULL MODE CAN DRIVE THE WHEELS (joystick, wheel sliders, AUTO chase)."
+  echo "  Before going on: someone at the robot with a hand on the master switch, and for a first"
+  echo "  test the robot on blocks with all four wheels off the ground (tests/drive_safety_test.md)."
+  printf 'Type "drive" to start full mode: '
+  read -r ANSWER || ANSWER=""
+  [ "$ANSWER" = "drive" ] || { echo "Not started."; exit 1; }
+fi
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
 CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
@@ -81,7 +100,11 @@ if [ -n "'"$MODEL"'" ] && [ ! -f ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef ]
   echo "NOMODEL ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef"
   exit 0
 fi
-'"$MODEL_ENV"' nohup setsid UserInterface/.venv/bin/python -u Main.py --profile deter --ui '"$UI_PAGE"' \
+if [ "'"$PROFILE"'" = "full" ]; then
+  N=0; for i in 0 1 2 3; do [ -e /dev/ttyMotor$i ] && N=$((N+1)); done
+  [ "$N" = 4 ] || { echo "NOMOTORS $N"; exit 0; }
+fi
+'"$MODEL_ENV"' nohup setsid UserInterface/.venv/bin/python -u Main.py --profile '"$PROFILE"' --ui '"$UI_PAGE"' \
   > ~/ME450/ui-enable.log 2>&1 < /dev/null &
 echo $! > ~/ME450/ui-enable.pid
 echo "STARTED pid $!"
@@ -92,12 +115,16 @@ case "$OUT" in
   NOMODEL*)
     echo "ui-enable: model file not on the Pi: ${OUT#NOMODEL }" >&2
     exit 1 ;;
+  NOMOTORS*)
+    echo "ui-enable: full mode needs all four RoboClaws on USB; found ${OUT#NOMOTORS } of 4." >&2
+    echo "  Is the drivetrain battery on and the USB hub plugged into the Pi? Not started." >&2
+    exit 1 ;;
   ALREADY*)
     echo "Main.py is already running on the robot:"
     echo "  ${OUT#ALREADY }"
     echo "  (not restarted; run ui-disable first to change mode or model)" ;;
   STARTED*)
-    echo "Started deter mode (${OUT#STARTED }), page: $UI_PAGE, model: ${MODEL:-default}. Waiting for the UI..." ;;
+    echo "Started $PROFILE mode (${OUT#STARTED }), page: $UI_PAGE, model: ${MODEL:-default}. Waiting for the UI..." ;;
 esac
 
 for _ in $(seq 1 45); do
@@ -123,6 +150,12 @@ LOADED=$(ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -o "model=[^,]*" ~/ME450/ui-enable
 if ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -q "Servo board not answering" ~/ME450/ui-enable.log' 2>/dev/null; then
   echo "WARNING: the servo board didn't answer at startup, so the servos are SIMULATED (sliders move nothing)."
   echo "  Check the servo board's 4 wires, then ui-disable and ui-enable again."
+fi
+if [ "$PROFILE" = "full" ]; then
+  # The drive safety gate's startup lines (S2) and which heading source came up.
+  ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -iE "^\[(SAFETY|HEADING)\]|IMU" ~/ME450/ui-enable.log | head -6' 2>/dev/null \
+    | sed 's/^/  /'
+  echo "FULL MODE: the wheels can move. Wheel sliders and joystick are on the operator page; E-STOP is bottom left."
 fi
 echo "Keep this tab in the foreground: a hidden or closed tab trips the 1 s heartbeat E-stop."
 if [ "$OPEN_BROWSER" = 1 ]; then
