@@ -2,17 +2,15 @@
 # ui-enable: start the robot UI in deter mode and open it in your browser. Run on your laptop.
 #
 #   ui-enable              deter mode (camera + detector + dog head/bark, no wheels), serving the
-#                          presentation page (UserInterface/WebsitePresent: no zone map, no
-#                          candidate boxes, fps and turkey status over the camera)
-#   ui-enable --ops        same, serving the full operator page instead
+#                          presentation page (UserInterface/WebsitePresent), the only UI in use
+#                          (the old operator page was retired 2026-12-03)
 #   ui-enable --link       print the link only, don't open a browser
 #   ui-enable --model v1   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds). No --model = Vision's own
-#                          default (v2 if it's on the Pi). Combine freely: ui-enable --ops --model v1
-#   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: joystick,
-#                          wheel sliders, AUTO chase). Serves the operator page (--present to
-#                          override). Asks you to type "drive" first (--yes skips it), and refuses
-#                          unless all four RoboClaws are on USB (drivetrain battery on).
+#                          default (v2 if it's on the Pi). Combine freely: ui-enable --full --model v1
+#   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: speed
+#                          limit + wheel sliders, AUTO chase). Asks you to type "drive" first
+#                          (--yes skips it), and refuses unless all four RoboClaws are on USB.
 #   ui-disable             stop it
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
@@ -28,7 +26,7 @@
 #   turkeybot, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
 set -u
 
-UI_PAGE=""
+UI_PAGE="present"
 OPEN_BROWSER=1
 MODEL=""
 EXPECT_MODEL=0
@@ -37,14 +35,14 @@ ASSUME_YES=0
 for arg in "$@"; do
   if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
-    --ops) UI_PAGE="ops" ;;
-    --present) UI_PAGE="present" ;;
+    --ops) echo "ui-enable: the operator page is retired; serving the presentation page." ;;
+    --present) ;;
     --link) OPEN_BROWSER=0 ;;
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
     --full) PROFILE="full" ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -54,8 +52,6 @@ case "$MODEL" in
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
   *) echo "ui-enable: unknown model '$MODEL' (use v1 or v2)" >&2; exit 2 ;;
 esac
-# Page: the presentation page for deter, the operator page (driving controls) for full.
-[ -z "$UI_PAGE" ] && { [ "$PROFILE" = "full" ] && UI_PAGE="ops" || UI_PAGE="present"; }
 
 if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then
   echo "FULL MODE CAN DRIVE THE WHEELS (joystick, wheel sliders, AUTO chase)."
@@ -155,7 +151,7 @@ if [ "$PROFILE" = "full" ]; then
   # The drive safety gate's startup lines (S2) and which heading source came up.
   ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -iE "^\[(SAFETY|HEADING)\]|IMU" ~/ME450/ui-enable.log | head -6' 2>/dev/null \
     | sed 's/^/  /'
-  echo "FULL MODE: the wheels can move. Wheel sliders and joystick are on the operator page; E-STOP is bottom left."
+  echo "FULL MODE: the wheels can move. Speed limit + wheel sliders are under Manual Controls; E-STOP is bottom left."
 fi
 echo "Keep this tab in the foreground: a hidden or closed tab trips the 1 s heartbeat E-stop."
 if [ "$OPEN_BROWSER" = 1 ]; then

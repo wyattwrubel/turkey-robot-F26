@@ -217,35 +217,36 @@
 
         </div>
 
-        <!-- RIGHT: Speed + Drive + WASD (hidden in the presentation UI: no driving in the demo) -->
-        <div class="ctrl-col present-hide">
+        <!-- RIGHT: Speed limit + wheel sliders (12-03: this page is the only UI now). The joystick
+             buttons and WASD stay hidden. -->
+        <div class="ctrl-col">
 
           <div class="clbl">Speed Limit</div>
           <div class="speed-wrap">
             <div class="speed-row">
               <div class="speed-disp">
-                <span id="spd-disp">1.5</span>
+                <span id="spd-disp">0.0</span>
                 <span style="font-size:9px;color:var(--text-dim)">m/s</span>
               </div>
               <input type="range" class="srange" id="spd-range"
-                min="0" max="5" step="0.1" value="2.5"
+                min="0" max="2.5" step="0.05" value="0"
                 style="flex:1;" oninput="onSpeedRange(this)">
             </div>
             <div class="speed-btns">
               <button class="btn" onclick="setSpeed(0.5)">0.5</button>
               <button class="btn" onclick="setSpeed(2.5)">2.5</button>
-              <button class="btn" onclick="setSpeed(5.0)">MAX</button>
+              <button class="btn present-hide" onclick="setSpeed(5.0)">MAX</button>
             </div>
           </div>
 
           <div class="div"></div>
-          <div class="clbl">Wheels (hold to run, release = stop)</div>
+          <div class="clbl">Wheels, m/s (hold to run, release = stop)</div>
           <div class="servo-list" id="wheel-list"></div>
           <button class="btn" style="margin-top:4px" onclick="stopWheels()">Stop wheels</button>
 
-          <div class="div"></div>
-          <div class="clbl">Drivetrain</div>
-          <div class="drive-g">
+          <div class="div present-hide"></div>
+          <div class="clbl present-hide">Drivetrain</div>
+          <div class="drive-g present-hide">
             <button class="btn" id="drive-fwd"
               onmousedown="startDrive('w','drive-fwd')"   onmouseup="stopDrive('w','drive-fwd')">▲ Fwd</button>
             <button class="btn" id="drive-rev"
@@ -256,9 +257,9 @@
               onmousedown="startDrive('d','drive-right')" onmouseup="stopDrive('d','drive-right')">► Right</button>
           </div>
 
-          <div class="div"></div>
-          <div class="clbl">WASD Drive</div>
-          <div class="wasd-wrap">
+          <div class="div present-hide"></div>
+          <div class="clbl present-hide">WASD Drive</div>
+          <div class="wasd-wrap present-hide">
             <div class="wasd-g">
               <div class="wbtn empty"></div>
               <div class="wbtn" id="key-w"

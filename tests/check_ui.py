@@ -468,6 +468,15 @@ def check_wheel_sliders():
         check(f"{site}: four wheel sliders that spring back to 0 on release, range = speed cap",
               'id="wheel-list"' in page and "buildWheels()" in js and "'pointerup'" in js
               and "updateWheelRange()" in js and "WHEEL_HARD_CAP = 2.5" in js)
+    page = (REPO / "UserInterface" / "WebsitePresent" / "index.html").read_text()
+    css = (REPO / "UserInterface" / "WebsitePresent" / "styles.css").read_text()
+    col = page[:page.index('id="wheel-list"')]
+    col = col[col.rindex('<div class="ctrl-col'):]
+    check("presentation page (the only UI, 12-03): speed limit + wheel sliders visible, joystick hidden, "
+          "E-STOP pinned",
+          "present-hide" not in col.split(">")[0] and 'max="2.5"' in col
+          and 'class="drive-g present-hide"' in page and 'class="wasd-wrap present-hide"' in page
+          and "#pctrl .ctrl-bot { position:sticky" in css)
 
 
 def port_open():

@@ -94,8 +94,9 @@ def link(publisher, *receivers):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="Start the turkey robot software.")
     ap.add_argument("--profile", choices=PROFILES, default="full")
-    ap.add_argument("--ui", choices=("ops", "present"), default="ops",
-                    help="page served on port 8000: operator UI or the presentation copy")
+    ap.add_argument("--ui", choices=("ops", "present"), default="present",
+                    help="page served on port 8000: the presentation UI (default; the only one in use "
+                         "since 2026-12-03) or the retired operator UI")
     ap.add_argument("--gps", choices=("sim", "real", "rtk"), default="sim")
     ap.add_argument("--imu", choices=("sim", "real"), default=None)
     ap.add_argument("--lidar", choices=("real", "sim", "off"), default=None)

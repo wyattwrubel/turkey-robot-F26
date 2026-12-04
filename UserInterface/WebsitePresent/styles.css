@@ -111,7 +111,9 @@
      Hidden elements stay in the page because script.js writes to them. */
   .present-hide { display:none !important; }
   #ctrl-tag { display:none; }
-  #pctrl .ctrl-top { grid-template-columns:1fr; }   /* beats the two-column .ctrl-top rule below */
+  /* Two columns since 12-03: servos + audio | speed limit + wheel sliders. E-STOP / AUTO stay
+     pinned to the bottom of the panel, visible however far the controls scroll. */
+  #pctrl .ctrl-bot { position:sticky; bottom:0; z-index:2; background:var(--bg-panel); padding-top:6px; }
   .status-body { justify-content:center; }
   .db.big { padding:18px 20px; }
   .db.big .dl { font-size:20px; }

@@ -472,7 +472,7 @@ function sendWheels(force) {
 function showWheel(id, v) {
   const el = document.getElementById(`wr-${id}`)
   if (el) { el.value = v; updateSliderBg(el) }
-  set(`wv-${id}`, `${(+v).toFixed(2)} m/s`)
+  set(`wv-${id}`, wheelCap() > 0 ? (+v).toFixed(2) : 'set limit')
 }
 
 function buildWheels() {
@@ -486,7 +486,7 @@ function buildWheels() {
       <span class="servo-name">${d.name}</span>
       <input type="range" class="srange" id="wr-${d.id}"
              min="${-cap}" max="${cap}" step="0.05" value="0">
-      <span class="servo-val" id="wv-${d.id}">0.00 m/s</span>
+      <span class="servo-val" id="wv-${d.id}">0.00</span>
     `
     list.appendChild(row)
     const el = row.querySelector('input')
@@ -509,7 +509,9 @@ function updateWheelRange() {
   WHEEL_DEFS.forEach(d => {
     const el = document.getElementById(`wr-${d.id}`)
     if (!el) return
-    el.min = -cap; el.max = cap
+    // cap 0 (e.g. after an E-stop): grey the slider out instead of a zero-width range
+    el.disabled = cap === 0
+    el.min = cap === 0 ? -1 : -cap; el.max = cap === 0 ? 1 : cap
     showWheel(d.id, Math.max(-cap, Math.min(cap, parseFloat(el.value) || 0)))
   })
   if (wheelValues().some(v => v !== 0)) sendWheels(true)
@@ -798,6 +800,7 @@ function _reloadCamImg(img) {
 // ═══════════════════════════════════════════════
 buildServos()
 buildWheels()
+updateWheelRange()
 buildAudio()
 updateSliderBg(document.getElementById('spd-range'))
 _applyModeUI()
