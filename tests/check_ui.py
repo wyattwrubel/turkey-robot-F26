@@ -113,7 +113,7 @@ def check_sources():
     r = Robot()
     msg = r.to_state_msg()["sources"]
     check("dots default to 'off' (nothing assumed running)",
-          all(v == {"mode": "off", "age": None} for v in msg.values()), str(msg))
+          all(v["mode"] == "off" and v["age"] is None and v["present"] is None for v in msg.values()), str(msg))
     r.set_sources({"gps": "off", "imu": "off", "drivetrain": "off"})      # what --profile deter passes
     check("deter profile: drivetrain reported off, not 'nominal'",
           r.to_state_msg()["sources"]["drivetrain"]["mode"] == "off" and r.drivetrain_status == 0)
@@ -122,6 +122,41 @@ def check_sources():
     d = r.to_state_msg()["sources"]["drivetrain"]
     check("a source's age resets when its data arrives", d["mode"] == "real" and d["age"] is not None
           and d["age"] < 0.5, str(d))
+    # Hardware probe (12-03): sources the profile doesn't run still show if they're connected
+    import HardwareProbe as HP
+
+    class FakeBus:
+        chips = {(3, 0x28, 0x00): 0xA0, (1, 0x40, 0x00): 0x11}
+        def __init__(self, n): self.n = n
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read_byte_data(self, addr, reg):
+            if (self.n, addr, reg) not in self.chips:
+                raise OSError(121, "Remote I/O error")
+            return self.chips[(self.n, addr, reg)]
+    fake_smbus = type("M", (), {"SMBus": FakeBus})
+    devs = {"/dev/ttyLidar", "/dev/ttyMotor0", "/dev/ttyMotor1"}
+    got = HP.probe_all(["gps", "imu", "lidar", "drivetrain", "servos"], exists=devs.__contains__, smbus=fake_smbus)
+    check("probe: IMU (chip ID 0xa0) and servo board found, LiDAR found by its udev name",
+          got["imu"][0] is True and got["servos"][0] is True and got["lidar"][0] is True, str(got))
+    check("probe: no GPS device = not connected; 2 of 4 RoboClaws = not connected, says how many",
+          got["gps"][0] is False and got["drivetrain"] == (False, "2 of 4 RoboClaws on USB"), str(got))
+    FakeBus.chips = {(3, 0x28, 0x00): 0x00}
+    got = HP.probe_all(["imu", "servos"], exists=lambda d: False, smbus=fake_smbus)
+    check("probe: wrong chip ID or no answer = not connected", got["imu"][0] is False and got["servos"][0] is False, str(got))
+    r2 = Robot()
+    r2.set_sources({"gps": "off", "imu": "off", "drivetrain": "off", "lidar": "off", "servos": "real"})
+    check("probe only checks sources the profile doesn't run",
+          set(r2.unused_sources()) == {"gps", "imu", "drivetrain", "lidar"})
+    r2.set_present({"imu": (True, "BNO055 answering on bus 3"), "servos": (True, "x")})
+    m = r2.to_state_msg()["sources"]
+    check("state message: unused IMU reports present + detail; an in-use source doesn't",
+          m["imu"]["present"] is True and "BNO055" in m["imu"]["detail"] and m["servos"]["present"] is None, str(m["imu"]))
+    for site in SITES:
+        js = (REPO / "UserInterface" / site / "script.js").read_text()
+        css = (REPO / "UserInterface" / site / "styles.css").read_text()
+        check(f"{site}: page shows 'connected, not used' (hollow green) and 'not connected'",
+              "s.present === true" in js and "'dot idle'" in js and "not connected" in js and ".dot.idle" in css)
     r.set_sources({"servos": "missing"})
     check("servo board fallback is reported as 'missing' (shown red), not 'sim'",
           r.to_state_msg()["sources"]["servos"]["mode"] == "missing")

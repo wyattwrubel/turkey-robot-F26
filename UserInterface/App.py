@@ -23,6 +23,7 @@ from Camera      import PanelCamera
 from Zonemap     import PanelMap
 from Diagnostics import PanelDiagnostics
 from Controls    import PanelControls
+import HardwareProbe
 
 from config.paths import ZONE_CSV, WAYPOINTS_CSV
 
@@ -161,6 +162,18 @@ class CDSControlServer:
     # Serve
     # ------------------------------------------------------------------
 
+    async def _probe_hardware(self) -> None:
+        """Every PROBE_PERIOD_S: is the hardware this profile doesn't use connected anyway? Read-only
+        (udev names + one I2C ID read), in a thread so the I2C read never blocks the event loop."""
+        while True:
+            names = self.robot.unused_sources()
+            if names:
+                try:
+                    self.robot.set_present(await asyncio.to_thread(HardwareProbe.probe_all, names))
+                except Exception as e:                   # noqa: BLE001 -- a probe must never kill the UI
+                    print(f"[SERVER] hardware probe failed: {e}")
+            await asyncio.sleep(HardwareProbe.PROBE_PERIOD_S)
+
     async def serve(self) -> None:
         config = uvicorn.Config(
             self.app,
@@ -184,6 +197,7 @@ class CDSControlServer:
         async def lifespan(app: FastAPI):
             print(f"[SERVER] Starting — http://localhost:8000 (UI: {self.site})")
             asyncio.create_task(self._broadcast_state())
+            asyncio.create_task(self._probe_hardware())
             yield
 
         app = FastAPI(lifespan=lifespan)

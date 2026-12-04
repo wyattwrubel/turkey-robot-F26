@@ -73,6 +73,10 @@ class Robot:
         # data for SOURCE_STALE_S shows as an error on the page.
         self.sources   = {"gps": "off", "imu": "off", "drivetrain": "off", "lidar": "off", "servos": "off"}
         self.last_seen = {name: None for name in self.sources}
+        # For sources the profile isn't running: is the hardware connected anyway? (HardwareProbe)
+        # True / False, or None = not checked / can't tell on this machine.
+        self.present   = {name: None for name in self.sources}
+        self.present_detail = {name: "" for name in self.sources}
 
         self.reference_trajectory = []   # full reference path   — N×2 [x, y]
         self.mpc_horizon          = []   # live lookahead horizon — N×2 [x, y]
@@ -180,11 +184,23 @@ class Robot:
         if name in self.last_seen:
             self.last_seen[name] = time.monotonic()
 
+    def set_present(self, results: dict) -> None:
+        for name, (present, detail) in results.items():
+            if name in self.present:
+                self.present[name] = present
+                self.present_detail[name] = detail
+
+    def unused_sources(self) -> list:
+        """Sources this profile doesn't run: the ones HardwareProbe checks."""
+        return [name for name, mode in self.sources.items() if mode == "off"]
+
     def sources_msg(self) -> dict:
         now = time.monotonic()
         return {name: {"mode": mode,
                        "age": None if self.last_seen[name] is None
-                              else round(now - self.last_seen[name], 1)}
+                              else round(now - self.last_seen[name], 1),
+                       "present": self.present[name] if mode == "off" else None,
+                       "detail": self.present_detail[name] if mode == "off" else ""}
                 for name, mode in self.sources.items()}
 
     # ── Serialisers ───────────────────────────────────────────

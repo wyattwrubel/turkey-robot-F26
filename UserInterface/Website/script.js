@@ -314,6 +314,7 @@ function applyLidar(m) {
 // From the robot's 'sources' (UserInterface/Robot.py): what this run profile starts for each
 // source, and how long ago its data last arrived.
 //   grey    not running, or simulated with no data    hollow amber  simulated, data arriving
+//   hollow green  not used by this profile, but the hardware is connected (UserInterface/HardwareProbe.py)
 //   green   real hardware, data arriving              red           real hardware, no data for > 2 s
 const SOURCE_DOTS    = { gps: ['gps-dot', 'GPS'], imu: ['imu-dot', 'IMU'], drivetrain: ['dt-dot', 'Drivetrain'],
                          lidar: ['lidar-dot', 'LiDAR'], servos: ['servo-dot', 'Servos'] }
@@ -326,7 +327,11 @@ function applySources(sources) {
     if (!dot || !s) continue
     let cls, tip
     const fresh = s.age != null && s.age <= SOURCE_STALE_S
-    if (s.mode === 'off') {
+    if (s.mode === 'off' && s.present === true) {
+      cls = 'dot idle'; tip = `${label}: connected, not used in this profile (${s.detail})`
+    } else if (s.mode === 'off' && s.present === false) {
+      cls = 'dot off'; tip = `${label}: not connected (${s.detail})`
+    } else if (s.mode === 'off') {
       cls = 'dot off'; tip = `${label}: not running in this profile`
     } else if (s.mode === 'missing') {
       cls = 'dot err'; tip = `${label}: hardware didn't answer at startup, running SIMULATED (sliders move nothing)`
