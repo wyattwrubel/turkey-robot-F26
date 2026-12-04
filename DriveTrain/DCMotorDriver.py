@@ -224,6 +224,20 @@ class DC_Driver:
             self._DriveMotor(self._ser_rl, left_v,  self.motor_directions["rl"])
             self._DriveMotor(self._ser_rr, right_v, self.motor_directions["rr"])
 
+    def UpdateWheelSpeeds(self, wheels) -> None:
+        """
+        Per-wheel test (UI wheel sliders): [fl, fr, rl, rr] in m/s, positive = forward.
+        Each wheel under ol_zero_threshold gets open-loop duty 0 on its own; the rest get the
+        same closed-loop command 35 as UpdateMotorSpeeds (clamped in _DriveMotor).
+        """
+        for ser, key, v in ((self._ser_fl, "fl", wheels[0]), (self._ser_fr, "fr", wheels[1]),
+                            (self._ser_rl, "rl", wheels[2]), (self._ser_rr, "rr", wheels[3])):
+            v = float(v)
+            if abs(v) < self.ol_zero_threshold:
+                self._DutyZero(ser)
+            else:
+                self._DriveMotor(ser, v, self.motor_directions[key])
+
     def AverageLinearSpeed(self):
         """
         Read back encoder speeds and return the average for each side.

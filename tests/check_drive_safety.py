@@ -22,6 +22,7 @@ import asyncio
 import inspect
 import math
 import sys
+import numpy as np
 from pathlib import Path
 from unittest import mock
 
@@ -180,6 +181,57 @@ sim = DTD.MotorDriver(None, None, Simulated=True)
 sim.check_currents([50.0] * 4)
 sim.close()
 check("sim drivetrain builds and closes with no hardware", True)
+
+# 9. Per-wheel test path (UI wheel sliders, 12-03): same ramp, clamp, guard, fault
+def run_ticks(d, n, dt=0.05):
+    out = None
+    for _ in range(n):
+        out = d.command_tick(dt)
+    return out
+
+w = DTD.MotorDriver(None, None, Simulated=True)
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Wheels": [0.5, 0.0, 0.0, -0.3]}))
+first = w.command_tick(0.05)
+check("wheel test: ramps (accel 5 m/s^2 -> 0.25 m/s after one 50 ms tick), one wheel at a time",
+      len(first) == 4 and abs(first[0] - 0.25) < 1e-9 and first[1] == 0.0 and abs(first[3] + 0.25) < 1e-9,
+      str(np.round(first, 3)))
+out = run_ticks(w, 10)
+check("wheel test: reaches [0.5, 0, 0, -0.3]", np.allclose(out, [0.5, 0.0, 0.0, -0.3]), str(out))
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Wheels": [9.0, -9.0, 0.0, 0.0]}))
+out = run_ticks(w, 40)
+check("wheel test: clamped to the 2.5 m/s drive limit", np.allclose(out, [2.5, -2.5, 0, 0]), str(out))
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Cmd": [0.0, 0.0]}))     # the E-stop's zero
+out = run_ticks(w, 20)
+check("E-stop's left/right zero stops a wheel test and hands back to left/right (stopped)",
+      w.WheelTargets is None and len(out) == 2 and np.allclose(out, 0) and np.allclose(w._wheel_current, 0),
+      f"{out} {w.WheelTargets}")
+asyncio.run(w.MotorCommandReceiver({"Id": "System", "Wheels": [1, 1, 1, 1]}))
+check("per-wheel commands are UI-only (planner can't send them)", w.WheelTargets is None)
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Wheels": [float("nan"), 0, 0, 0]}))
+check("non-finite wheel speeds ignored", w.WheelTargets is None)
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Wheels": [0.8, 0.8, 0.8, 0.8]}))
+run_ticks(w, 10)
+w.trip("test fault")
+out = w.command_tick(0.05)
+check("a latched fault zeros a running wheel test at once",
+      np.allclose(out, 0) and w.WheelTargets is None, f"{out}")
+asyncio.run(w.MotorCommandReceiver({"Id": "UI", "Wheels": [0.5, 0, 0, 0]}))
+check("wheel commands ignored while a fault is latched", w.WheelTargets is None)
+w.close()
+
+g = DTD.MotorDriver(None, None, Simulated=True)
+g.Proximity = DTD.ProximityGuard(enabled=True)            # LiDAR on but no scan yet = stale = stop
+asyncio.run(g.MotorCommandReceiver({"Id": "UI", "Wheels": [1.0, 1.0, -0.5, -0.5]}))
+out = run_ticks(g, 20)
+check("LiDAR guard (stale scan) stops forward wheels, lets reverse through",
+      np.allclose(out[:2], 0) and np.allclose(out[2:], -0.5), str(out))
+g.close()
+
+md, fakes = make_driver()
+md.DCDriver.UpdateWheelSpeeds([0.6, 0.0, 0.0, 0.0])
+check("hardware: only front-left gets a velocity command (35); the rest get duty 0 (32)",
+      [f.log[-1][0] for f in fakes] == [35, 32, 32, 32], str([f.log[-1][0] for f in fakes]))
+md.close()
 
 print("\nALL PASS" if FAILS == 0 else f"\n{FAILS} check(s) FAILED")
 sys.exit(1 if FAILS else 0)

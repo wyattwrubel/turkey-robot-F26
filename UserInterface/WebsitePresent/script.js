@@ -213,7 +213,10 @@ function handle(m) {
     // Speed slider
     if (m.speed_ms != null) {
       const sl = document.getElementById('spd-range')
-      if (sl) { sl.value = m.speed_ms; updateSliderBg(sl) }
+      if (sl && parseFloat(sl.value) !== m.speed_ms) {
+        sl.value = m.speed_ms; updateSliderBg(sl)
+        updateWheelRange()          // wheel sliders follow the robot's speed cap
+      }
       set('spd-disp', m.speed_ms.toFixed(1))
     }
 
@@ -464,6 +467,83 @@ function playAudio(soundId, btn) {
 }
 
 // ═══════════════════════════════════════════════
+// WHEEL TEST SLIDERS (per wheel, 12-03)
+// ═══════════════════════════════════════════════
+// Hold a slider to run that wheel; let go and it springs back to 0 (the wheel ramps down).
+// Range = +-speed cap (the Speed Limit slider), never above the drivetrain's 2.5 m/s clamp; the
+// server clamps again (Controls._handle_wheel_speeds) and refuses non-zero speeds while E-stopped
+// or in AUTO. Same ramp, clamp, LiDAR guard and over-current trip as normal driving.
+const WHEEL_DEFS = [
+  { id: 'fl', name: 'Front Left'  }, { id: 'fr', name: 'Front Right' },
+  { id: 'rl', name: 'Rear Left'   }, { id: 'rr', name: 'Rear Right'  },
+]
+const WHEEL_HARD_CAP = 2.5
+let _wheelSentMs = 0
+
+function wheelCap() {
+  const el = document.getElementById('spd-range')
+  const v  = el ? parseFloat(el.value) : 0.5
+  return Math.max(0, Math.min(isFinite(v) ? v : 0.5, WHEEL_HARD_CAP))
+}
+
+function wheelValues() {
+  return WHEEL_DEFS.map(d => parseFloat(document.getElementById(`wr-${d.id}`)?.value ?? 0) || 0)
+}
+
+function sendWheels(force) {
+  const now = Date.now()
+  if (!force && now - _wheelSentMs < 100) return      // 10 Hz while dragging
+  _wheelSentMs = now
+  send({ type: 'wheel_speeds', wheels: wheelValues() })
+}
+
+function showWheel(id, v) {
+  const el = document.getElementById(`wr-${id}`)
+  if (el) { el.value = v; updateSliderBg(el) }
+  set(`wv-${id}`, `${(+v).toFixed(2)} m/s`)
+}
+
+function buildWheels() {
+  const list = document.getElementById('wheel-list')
+  if (!list) return
+  const cap = wheelCap()
+  WHEEL_DEFS.forEach(d => {
+    const row = document.createElement('div')
+    row.className = 'servo-row'
+    row.innerHTML = `
+      <span class="servo-name">${d.name}</span>
+      <input type="range" class="srange" id="wr-${d.id}"
+             min="${-cap}" max="${cap}" step="0.05" value="0">
+      <span class="servo-val" id="wv-${d.id}">0.00 m/s</span>
+    `
+    list.appendChild(row)
+    const el = row.querySelector('input')
+    el.addEventListener('input', () => { showWheel(d.id, el.value); sendWheels(false) })
+    const release = () => { if (parseFloat(el.value) !== 0) { showWheel(d.id, 0); sendWheels(true) } }
+    for (const ev of ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'blur', 'change']) {
+      el.addEventListener(ev, release)
+    }
+    updateSliderBg(el)
+  })
+}
+
+function stopWheels() {
+  WHEEL_DEFS.forEach(d => showWheel(d.id, 0))
+  sendWheels(true)
+}
+
+function updateWheelRange() {
+  const cap = wheelCap()
+  WHEEL_DEFS.forEach(d => {
+    const el = document.getElementById(`wr-${d.id}`)
+    if (!el) return
+    el.min = -cap; el.max = cap
+    showWheel(d.id, Math.max(-cap, Math.min(cap, parseFloat(el.value) || 0)))
+  })
+  if (wheelValues().some(v => v !== 0)) sendWheels(true)
+}
+
+// ═══════════════════════════════════════════════
 // SPEED CONTROL
 // ═══════════════════════════════════════════════
 function onSpeedRange(el) {
@@ -471,6 +551,7 @@ function onSpeedRange(el) {
   updateSliderBg(el)
   set('spd-disp', v.toFixed(1))
   send({ type: 'speed_limit', speed: v })
+  updateWheelRange()
 }
 
 function setSpeed(v) {
@@ -479,6 +560,7 @@ function setSpeed(v) {
   updateSliderBg(el)
   set('spd-disp', v.toFixed(1))
   send({ type: 'speed_limit', speed: v })
+  updateWheelRange()
 }
 
 // ═══════════════════════════════════════════════
@@ -743,6 +825,7 @@ function _reloadCamImg(img) {
 // INIT
 // ═══════════════════════════════════════════════
 buildServos()
+buildWheels()
 buildAudio()
 updateSliderBg(document.getElementById('spd-range'))
 _applyModeUI()

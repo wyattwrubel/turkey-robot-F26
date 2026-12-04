@@ -37,6 +37,7 @@ Resume sequence after estop:
 """
 
 import json
+import math
 
 from fastapi import WebSocket
 
@@ -106,6 +107,9 @@ class PanelControls:
         
         if msg_type == "key_command":
             await self._handle_key_command(data)
+
+        elif msg_type == "wheel_speeds":
+            await self._handle_wheel_speeds(data)
 
         elif msg_type == "speed_limit":
             speed = float(data.get("speed", 1.5))
@@ -184,6 +188,35 @@ class PanelControls:
             self._robot.set_motors(0.0, 0.0)
             await self._pub_drivetrain("UI", 0.0, 0.0)
 
+    WHEEL_HARD_CAP = 2.5   # m/s, the drivetrain's own clamp (DriveTrainDriver._MaxSpeedAllowed)
+
+    def wheel_cap(self) -> float:
+        """The wheel sliders' limit: the operator's speed cap, never above the drivetrain clamp."""
+        return max(0.0, min(float(self._robot.speed_limit), self.WHEEL_HARD_CAP))
+
+    async def _handle_wheel_speeds(self, data: dict) -> None:
+        """
+        Per-wheel test sliders: {"type": "wheel_speeds", "wheels": [fl, fr, rl, rr]} in m/s.
+        Each wheel is clamped to +-wheel_cap() here (the page's slider range is only a convenience).
+        Non-zero speeds are refused while E-stopped or in AUTO; zeros always go through.
+        """
+        try:
+            w = [float(v) for v in data.get("wheels", [])]
+        except (TypeError, ValueError):
+            return
+        if len(w) != 4 or not all(math.isfinite(v) for v in w):
+            return
+        nonzero = any(v != 0.0 for v in w)
+        if nonzero and self._robot._estop:
+            print("[UI SAFETY] wheel_speeds blocked — estop active")
+            return
+        if nonzero and not self._robot.ui_locked:
+            print("[UI SAFETY] wheel_speeds blocked — robot is in AUTO; switch to MANUAL")
+            return
+        cap = self.wheel_cap()
+        w = [max(-cap, min(cap, v)) for v in w]
+        await self._drivetrain_pub.publish({"Id": "UI", "Wheels": w})
+
     async def _handle_toggle_mode(self) -> None:
         """
         Switch between manual and auto.
@@ -194,6 +227,7 @@ class PanelControls:
             if not self._robot.unlock_navigation():
                 print("[UI SAFETY] toggle_mode → AUTO blocked — estop still active")
                 return
+            await self._drivetrain_pub.publish({"Id": "UI", "Wheels": [0.0, 0.0, 0.0, 0.0]})  # end any wheel test
             await self._drivetrain_pub.publish({"Id": "UnlockUI"})
             await self._canine_pub.publish({"Id": "UnlockUI"})
             await self._macrostate_pub.publish({"Id": "UnlockUI"})

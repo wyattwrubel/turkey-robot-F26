@@ -422,6 +422,54 @@ def check_camera_keepalive():
           b"image/jpeg" in second and cam._current_frame in second, repr(second[:40]))
 
 
+# ── Wheel test sliders (12-03): server enforces the speed cap, E-stop and MANUAL ─────
+def check_wheel_sliders():
+    from Robot import Robot
+    from Controls import PanelControls
+
+    async def run():
+        r = Robot()
+        drive, canine, macro, nav = _Rec(), _Rec(), _Rec(), _Rec()
+        c = PanelControls(r, drive, canine, macro, nav)
+        res = {}
+        await c.handle_ui_message({"type": "speed_limit", "speed": 0.8})
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": [2.0, -2.0, 0.3, 0]})
+        res["capped"] = drive.msgs[-1]
+        await c.handle_ui_message({"type": "speed_limit", "speed": 5.0})
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": [4.0, 0, 0, 0]})
+        res["hard"] = drive.msgs[-1]
+        await c.handle_ui_message({"type": "estop"})
+        n = len(drive.msgs)
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": [0.5, 0, 0, 0]})
+        res["estop_blocked"] = len(drive.msgs) == n
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": [0, 0, 0, 0]})
+        res["zero_ok"] = drive.msgs[-1] == {"Id": "UI", "Wheels": [0.0, 0.0, 0.0, 0.0]}
+        await c.handle_ui_message({"type": "estop_reset"})
+        await c.handle_ui_message({"type": "toggle_mode"})                     # MANUAL -> AUTO
+        res["auto_zero"] = {"Id": "UI", "Wheels": [0.0, 0.0, 0.0, 0.0]} in drive.msgs[-3:]
+        n = len(drive.msgs)
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": [0.5, 0, 0, 0]})
+        res["auto_blocked"] = len(drive.msgs) == n
+        await c.handle_ui_message({"type": "wheel_speeds", "wheels": ["x", 0, 0]})
+        res["junk_ignored"] = len(drive.msgs) == n
+        return res
+    r = asyncio.run(run())
+    check("wheel sliders: each wheel clamped to the speed cap (0.8 m/s)",
+          r["capped"] == {"Id": "UI", "Wheels": [0.8, -0.8, 0.3, 0.0]}, str(r["capped"]))
+    check("wheel sliders: never above the drivetrain's 2.5 m/s, whatever the cap says",
+          r["hard"]["Wheels"][0] == 2.5, str(r["hard"]))
+    check("wheel sliders: refused while E-stopped, zeros still go through",
+          r["estop_blocked"] and r["zero_ok"])
+    check("wheel sliders: switching to AUTO stops the wheels, and non-zero is refused in AUTO",
+          r["auto_zero"] and r["auto_blocked"] and r["junk_ignored"])
+    for site in SITES:
+        page = (REPO / "UserInterface" / site / "index.html").read_text()
+        js = (REPO / "UserInterface" / site / "script.js").read_text()
+        check(f"{site}: four wheel sliders that spring back to 0 on release, range = speed cap",
+              'id="wheel-list"' in page and "buildWheels()" in js and "'pointerup'" in js
+              and "updateWheelRange()" in js and "WHEEL_HARD_CAP = 2.5" in js)
+
+
 def port_open():
     with socket.socket() as s:
         s.settimeout(0.3)
@@ -533,6 +581,7 @@ def main():
     check_servo_limits()
     check_servo_board_writes()
     check_camera_keepalive()
+    check_wheel_sliders()
     check_sites()
     check_sources()
     check_presentation_extras()

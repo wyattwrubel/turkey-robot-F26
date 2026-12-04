@@ -154,6 +154,10 @@ class MotorDriver:
         # -- Runtime state --------------------------------------------
         self.MotorSpeeds     = np.array([0.0, 0.0], dtype=np.float64)  # target reference
         self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)  # ramped command
+        # Per-wheel test mode (UI wheel sliders, 12-03): targets [fl, fr, rl, rr] in m/s, or None
+        # when the normal left/right path is in charge. Same ramp, clamp, LiDAR guard and fault.
+        self.WheelTargets    = None
+        self._wheel_current  = np.zeros(4, dtype=np.float64)
         self.running         = True
         self.UI_lock         = False
         self.fault           = None    # reason string once a drive fault latches (S2)
@@ -217,6 +221,8 @@ class MotorDriver:
             print(f"[SAFETY] DRIVE FAULT: {reason}. Wheels stopped; restart Main.py to clear.")
         self.MotorSpeeds     = np.array([0.0, 0.0], dtype=np.float64)
         self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)
+        self.WheelTargets    = None
+        self._wheel_current  = np.zeros(4, dtype=np.float64)
         if not self.SimulatedData:
             self.DCDriver.StopAll()
 
@@ -480,6 +486,53 @@ class MotorDriver:
     # ------------------------------------------------------------------
     # Motor Speed Updates
     # ------------------------------------------------------------------
+    def _wheel_command(self, cmd_id, wheels) -> None:
+        """UI wheel sliders: {"Id": "UI", "Wheels": [fl, fr, rl, rr]} in m/s. UI only."""
+        if cmd_id != "UI":
+            print(f"DriveTrainDriver: per-wheel commands are UI-only (got Id '{cmd_id}')")
+            return
+        try:
+            w = np.asarray(wheels, dtype=np.float64).reshape(4)
+        except (TypeError, ValueError):
+            print(f"DriveTrainDriver: bad Wheels {wheels!r}")
+            return
+        if not np.all(np.isfinite(w)):
+            print(f"DriveTrainDriver: non-finite Wheels {wheels!r} ignored")
+            return
+        if self.fault is not None:
+            if np.any(w != 0.0):
+                print(f"[SAFETY] Wheel command ignored, fault latched: {self.fault}")
+            return
+        self.UI_lock = True
+        if self.WheelTargets is None:
+            if not np.any(w != 0.0):
+                return
+            # take over from the left/right path at the speeds the wheels have right now
+            l, r = self._current_speeds
+            self._wheel_current = np.array([l, r, l, r], dtype=np.float64)
+            self.MotorSpeeds = np.array([0.0, 0.0], dtype=np.float64)
+        self.WheelTargets = np.clip(w, -self._MaxSpeedAllowed, self._MaxSpeedAllowed)
+
+    def _wheel_tick(self, dt: float) -> np.ndarray:
+        """Per-wheel ramp (accel / decel rates as the left/right path), clamp, LiDAR guard per axle."""
+        cur, tgt = self._wheel_current, self.WheelTargets
+        for i in range(4):
+            slowing = abs(tgt[i]) < abs(cur[i]) or tgt[i] * cur[i] < 0
+            step = (self.ramp_rate_decel if slowing else self.ramp_rate_accel) * dt
+            d = tgt[i] - cur[i]
+            cur[i] = tgt[i] if abs(d) <= step else cur[i] + step * np.sign(d)
+        safe = np.clip(cur, -self._MaxSpeedAllowed, self._MaxSpeedAllowed)
+        front = self.Proximity.limit(safe[[0, 1]])
+        rear = self.Proximity.limit(safe[[2, 3]])
+        out = np.array([front[0], front[1], rear[0], rear[1]], dtype=np.float64)
+        if not np.allclose(out, safe):
+            self._wheel_current = out.copy()
+        if not np.any(tgt != 0.0) and np.all(np.abs(self._wheel_current) < 1e-3):
+            self.WheelTargets = None                   # back to the left/right path, stopped
+            self._wheel_current = np.zeros(4, dtype=np.float64)
+            self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)
+        return out
+
     def command_tick(self, dt: float) -> np.ndarray:
         """
         One control tick: fault -> zero; ramp toward MotorSpeeds; clamp to _MaxSpeedAllowed;
@@ -489,6 +542,10 @@ class MotorDriver:
             target = np.array([0.0, 0.0], dtype=np.float64)
             self.MotorSpeeds = target.copy()
             self._current_speeds = target.copy()
+            self.WheelTargets = None
+            self._wheel_current = np.zeros(4, dtype=np.float64)
+        elif self.WheelTargets is not None:
+            return self._wheel_tick(dt)              # [fl, fr, rl, rr]
         else:
             target = self.MotorSpeeds.copy()
 
@@ -530,9 +587,15 @@ class MotorDriver:
 
             safe_speeds = self.command_tick(dt)
 
+            if len(safe_speeds) == 4:                      # wheel test: [fl, fr, rl, rr]
+                side = [(safe_speeds[0] + safe_speeds[2]) / 2.0, (safe_speeds[1] + safe_speeds[3]) / 2.0]
+            else:
+                side = safe_speeds
             if self.SimulatedData:
                 async with self._state_lock:
-                    self._dr_predict(safe_speeds[0], safe_speeds[1], self.UpdateMotorPeriod)
+                    self._dr_predict(side[0], side[1], self.UpdateMotorPeriod)
+            elif len(safe_speeds) == 4:
+                self.DCDriver.UpdateWheelSpeeds(safe_speeds)
             else:
                 self.DCDriver.UpdateMotorSpeeds(safe_speeds)
 
@@ -576,6 +639,9 @@ class MotorDriver:
         if cmd_id == "UnlockUI":
             self.UI_lock = False
             return
+        if "Wheels" in data:
+            self._wheel_command(cmd_id, data["Wheels"])
+            return
         try:
             cmd_data = data["Cmd"]
         except KeyError:
@@ -584,6 +650,14 @@ class MotorDriver:
         if self.fault is not None and cmd_id in ("UI", "System"):
             if np.any(np.asarray(cmd_data, dtype=np.float64) != 0.0):
                 print(f"[SAFETY] Drive command ignored, fault latched: {self.fault}")
+            return
+        if self.WheelTargets is not None:
+            # A wheel test is running: any left/right command (the E-stop's zero included) stops
+            # the wheels; a non-zero one isn't applied until the wheels are back at zero.
+            self.WheelTargets = np.zeros(4, dtype=np.float64)
+            self.MotorSpeeds = np.array([0.0, 0.0], dtype=np.float64)
+            if cmd_id == "UI":
+                self.UI_lock = True
             return
         if cmd_id == "UI":
             self.UI_lock = True
