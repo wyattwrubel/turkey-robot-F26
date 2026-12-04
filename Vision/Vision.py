@@ -83,6 +83,7 @@ from websockets.server import WebSocketServerProtocol
 from Vision import config as vcfg
 
 VIDEO_PORT   = 8765
+CAMERA_REOPEN_S = 1.0   # failed reads for this long -> release and reopen the camera
 DETECT_PORT  = 8766
 CAMERA_FPS   = vcfg.CAMERA_FPS
 JPEG_QUALITY = vcfg.JPEG_QUALITY
@@ -363,6 +364,7 @@ class VisionObject:
         period = 1.0 / CAMERA_FPS
         loop   = asyncio.get_event_loop()
         print(f"[Vision] Camera loop running at {CAMERA_FPS} FPS")
+        fail_since = None          # loop time of the first failed read in a row
 
         try:
             while True:
@@ -370,8 +372,34 @@ class VisionObject:
 
                 ret, frame = await loop.run_in_executor(None, cam.read)
                 if not ret or frame is None:
+                    # 12-03: the webcam dropped off USB and re-enumerated 41 s into a run; this loop
+                    # kept reading the dead handle forever and the UI's video went dark. After
+                    # CAMERA_REOPEN_S of failed reads, reopen /dev/video_camera (the udev name
+                    # follows the camera to whichever port it comes back on), retrying each second.
+                    if fail_since is None:
+                        fail_since = loop.time()
+                    elif loop.time() - fail_since >= CAMERA_REOPEN_S:
+                        print(f"[Camera] no frames for {loop.time() - fail_since:.1f} s "
+                              "(USB disconnect?) - reopening the camera")
+                        cam.release()
+                        tries = 0
+                        while True:
+                            tries += 1
+                            try:
+                                await loop.run_in_executor(None, cam.open)
+                                print(f"[Camera] camera back after {tries} "
+                                      f"tr{'y' if tries == 1 else 'ies'}")
+                                break
+                            except Exception as e:      # noqa: BLE001 -- not back yet
+                                cam.release()
+                                if tries == 1 or tries % 10 == 0:
+                                    print(f"[Camera] reopen failed ({e}); retrying every 1 s")
+                                await asyncio.sleep(1.0)
+                        fail_since = None
+                        continue
                     await asyncio.sleep(0.1)
                     continue
+                fail_since = None
 
                 if self.InProcess:
                     await self._detect_and_publish(frame, loop)

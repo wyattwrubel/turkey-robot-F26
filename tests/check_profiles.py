@@ -262,6 +262,57 @@ def check_servo_retry():
         SD.I2C_RETRY_S, SD._kit, SD._get_kit = orig
 
 
+# ── 6. Camera drops off USB: the camera loop reopens it and frames resume ─────
+def check_camera_reopen():
+    """12-03: the webcam re-enumerated 41 s into a run and the UI video went dark for good."""
+    import contextlib, io, threading
+    import numpy as np
+    import Vision.Vision as V
+    import Vision.UsbCamera as U
+    st = {"opens": 0, "reads": 0, "out": 0}
+
+    class FakeCam:
+        def open(self):
+            st["opens"] += 1
+            if st["opens"] == 2:                      # first reopen: not back on USB yet
+                raise RuntimeError("Failed to open camera at /dev/video_camera")
+        def print_actual_settings(self):
+            pass
+        def release(self):
+            pass
+        def read(self):
+            st["reads"] += 1
+            dead = st["opens"] < 3 and st["reads"] > 20    # unplugged after 20 frames
+            return (False, None) if dead else (True, np.zeros((48, 64, 3), np.uint8))
+
+    orig = (U.USBCamera, V.CAMERA_REOPEN_S)
+    U.USBCamera, V.CAMERA_REOPEN_S = FakeCam, 0.3
+    o = V.VisionObject.__new__(V.VisionObject)
+    o.InProcess, o._video_pub, o._latest_detections, o._latest_raw_frame = False, None, [], None
+    o._detections_lock, o._raw_frame_lock = threading.Lock(), threading.Lock()
+    o._close_detector = lambda: None
+
+    async def count(_jpeg):
+        st["out"] += 1
+    o._broadcast_video = count
+
+    async def run():
+        t = asyncio.create_task(o._camera_loop())
+        await asyncio.sleep(4)
+        t.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await t
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            asyncio.run(run())
+    finally:
+        U.USBCamera, V.CAMERA_REOPEN_S = orig
+    check("camera drops off USB: loop reopens it (retrying) and frames resume",
+          st["opens"] == 3 and st["out"] > 40 and "camera back after 2 tries" in out.getvalue(),
+          f"opens {st['opens']}, frames {st['out']}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", type=float, default=60.0, metavar="SECONDS")
@@ -270,6 +321,7 @@ if __name__ == "__main__":
     check_profiles()
     check_canine_fallback()
     check_servo_retry()
+    check_camera_reopen()
     check_sim(a.sim)
     print(f"\n{'ALL PASS' if not FAILS else f'{FAILS} FAILED'}")
     sys.exit(1 if FAILS else 0)
