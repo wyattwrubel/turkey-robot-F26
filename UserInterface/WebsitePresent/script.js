@@ -337,7 +337,7 @@ function applyLidar(m) {
 //   grey    not running, or simulated with no data    hollow amber  simulated, data arriving
 //   green   real hardware, data arriving              red           real hardware, no data for > 2 s
 const SOURCE_DOTS    = { gps: ['gps-dot', 'GPS'], imu: ['imu-dot', 'IMU'], drivetrain: ['dt-dot', 'Drivetrain'],
-                         lidar: ['lidar-dot', 'LiDAR'] }
+                         lidar: ['lidar-dot', 'LiDAR'], servos: ['servo-dot', 'Servos'] }
 const SOURCE_STALE_S = 2
 
 function applySources(sources) {
@@ -349,6 +349,8 @@ function applySources(sources) {
     const fresh = s.age != null && s.age <= SOURCE_STALE_S
     if (s.mode === 'off') {
       cls = 'dot off'; tip = `${label}: not running in this profile`
+    } else if (s.mode === 'missing') {
+      cls = 'dot err'; tip = `${label}: hardware didn't answer at startup, running SIMULATED (sliders move nothing)`
     } else if (s.mode === 'sim' && !fresh) {
       cls = 'dot off'; tip = `${label}: simulated, sends no data`
     } else if (!fresh) {

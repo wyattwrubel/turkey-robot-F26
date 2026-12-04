@@ -161,6 +161,13 @@ def check_canine_fallback():
           out.getvalue().strip()[:90])
     check("the fallback keeps the audio driver (the bark doesn't need the board)",
           dog is not None and hasattr(dog, "Audio") and "BarkShort" in dog.Audio.sounds)
+    check("SERVOS dot after a fallback: 'missing' (red), not a calm 'sim'",
+          dog is not None and Main.servo_mode(dog, "real") == "missing")
+    sim_dog = Main.make_canine(Pub(), Pub(), "sim")
+    check("SERVOS dot: 'sim' for the sim profile, 'off' with no dog",
+          Main.servo_mode(sim_dog, "sim") == "sim" and Main.servo_mode(None, None) == "off")
+    sim_dog.PoseDriver.servos["Head"].servo.Simulated = False     # stand-in for a board that answered
+    check("SERVOS dot: 'real' when the board drives the servos", Main.servo_mode(sim_dog, "real") == "real")
 
 
 # ── 5. Servo I2C retries: a transfer that fails after the bus idles is repeated ──

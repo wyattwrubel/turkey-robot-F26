@@ -114,6 +114,21 @@ def parse_args(argv=None):
     return args
 
 
+def servo_mode(canine, wanted):
+    """The SERVOS header dot: "real" when the board drives the servos, "sim" when the profile asked
+    for simulated ones, "missing" when it asked for the board and fell back (make_canine), "off" when
+    the profile has no dog. 12-03: a fallback ran unnoticed because the sliders echo either way."""
+    if canine is None:
+        return "off"
+    try:
+        servos = list(canine.PoseDriver.servos.values())
+    except (AttributeError, TypeError):      # a stand-in dog (tests): trust the profile
+        return wanted if wanted in ("real", "sim") else "off"
+    if any(not sc.servo.Simulated for sc in servos):
+        return "real"
+    return "missing" if wanted == "real" else "sim"
+
+
 def make_canine(servo_pub, canine_pub, mode):
     """
     The dog driver (servos + audio). mode "real" needs the servo board (PCA9685) to answer on
@@ -255,6 +270,7 @@ async def main(args):
         "imu":        (args.imu if p["sensors"] else "off"),
         "drivetrain": (p["drivetrain"] or "off"),
         "lidar":      (args.lidar if Lidar else "off"),
+        "servos":     servo_mode(Canine, p["canine"]),
     }
     UI = CDSControlServer(DriveCommand_UI_pub, Canine_UI_pub, MacroState_UI_pub, MotionCommand_UI_pub,
                           site=args.ui, sources=sources,

@@ -122,11 +122,15 @@ def check_sources():
     d = r.to_state_msg()["sources"]["drivetrain"]
     check("a source's age resets when its data arrives", d["mode"] == "real" and d["age"] is not None
           and d["age"] < 0.5, str(d))
+    r.set_sources({"servos": "missing"})
+    check("servo board fallback is reported as 'missing' (shown red), not 'sim'",
+          r.to_state_msg()["sources"]["servos"]["mode"] == "missing")
     for site in SITES:
         page = (REPO / "UserInterface" / site / "index.html").read_text()
         js = (REPO / "UserInterface" / site / "script.js").read_text()
-        check(f"{site}: GPS / IMU / drivetrain dots have ids the page updates",
-              all(f'id="{i}"' in page for i in ("gps-dot", "imu-dot", "dt-dot"))
+        check(f"{site}: GPS / IMU / drivetrain / LiDAR / servo dots have ids the page updates",
+              all(f'id="{i}"' in page for i in ("gps-dot", "imu-dot", "dt-dot", "lidar-dot", "servo-dot"))
+              and "servos: ['servo-dot'" in js and "s.mode === 'missing'" in js
               and "applySources(m.sources)" in js and ">UWB<" not in page)
 
 
@@ -409,10 +413,13 @@ async def watchdog_session():
         await ws.send(json.dumps({"type": "toggle_mode"}))        # MANUAL -> AUTO arms the watchdog
         auto_seen, estops = await drain(8.0, reply="state")
         src = state.get("sources", {})
-        check("sim profile: dots get gps/imu/drivetrain as 'sim', drivetrain data fresh",
-              {k: v.get("mode") for k, v in src.items()} == {"gps": "sim", "imu": "sim", "drivetrain": "sim"}
+        check("sim profile: dots get gps/imu/drivetrain/lidar/servos as 'sim', drivetrain data fresh",
+              {k: v.get("mode") for k, v in src.items()}
+              == {"gps": "sim", "imu": "sim", "drivetrain": "sim", "lidar": "sim", "servos": "sim"}
               and src.get("drivetrain", {}).get("age") is not None
               and src["drivetrain"]["age"] <= 2.0, str(src))
+        check("sim profile: the SERVOS dot gets the dog's angle echoes (fresh)",
+              src.get("servos", {}).get("age") is not None and src["servos"]["age"] <= 2.0, str(src.get("servos")))
         check("hidden-tab pattern (beat on each state message) keeps AUTO for 8 s, no E-stop",
               auto_seen and estops == 0, f"auto seen {auto_seen}, E-stop frames {estops}")
 

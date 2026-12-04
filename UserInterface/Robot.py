@@ -66,10 +66,12 @@ class Robot:
         self.drivetrain_status = 0    # 0=nominal, 1=warning, 2=error (nothing sets this; see sources)
 
         # Header status dots for the data sources. mode comes from Main.py's profile and flags:
-        # "real" = hardware expected, "sim" = simulated, "off" = not running in this profile.
+        # "real" = hardware expected, "sim" = simulated, "off" = not running in this profile,
+        # "missing" = the profile wanted the hardware but it didn't answer at startup (servo board
+        # fallback), so the page shows it red instead of a calm "simulated".
         # last_seen is when that source's data last reached the UI; a real source with no
         # data for SOURCE_STALE_S shows as an error on the page.
-        self.sources   = {"gps": "off", "imu": "off", "drivetrain": "off", "lidar": "off"}
+        self.sources   = {"gps": "off", "imu": "off", "drivetrain": "off", "lidar": "off", "servos": "off"}
         self.last_seen = {name: None for name in self.sources}
 
         self.reference_trajectory = []   # full reference path   — N×2 [x, y]
@@ -171,7 +173,7 @@ class Robot:
 
     def set_sources(self, sources: dict) -> None:
         for name, mode in sources.items():
-            if name in self.sources and mode in ("real", "sim", "off"):
+            if name in self.sources and mode in ("real", "sim", "off", "missing"):
                 self.sources[name] = mode
 
     def mark_seen(self, name: str) -> None:

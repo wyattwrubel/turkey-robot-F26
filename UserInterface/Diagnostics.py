@@ -55,6 +55,7 @@ class PanelDiagnostics:
 
         if Name is not None and Angle is not None: 
             self._robot.set_servo(Name, Angle)
+            self._robot.mark_seen("servos")
         else:
             print(f"[UI CanineAngle_Receiver] Invalid Data '{data}'")   
 
