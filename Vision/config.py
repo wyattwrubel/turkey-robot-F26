@@ -68,21 +68,51 @@ HEF_PATH  = Path(_env("HEF_PATH", str(next((h for h in (HEF_OURS, HEF_OURS_V1) i
 PT_PATH   = Path(_env("PT_PATH", str(MODEL_DIR / "turkey_1280.pt")))          # W26 baseline weights
 PT_IMGSZ  = _env("PT_IMGSZ", 640, int)                                         # baseline runs 1280 weights at 640
 
-# Which model class ids mean "turkey" and "person". W26's models: 0 turkey,
+# v3 (f26_turkey_v3.hef, model S2d, YOLOv8s): 4 classes, 0 turkey, 1 person, 2 vehicle, 3 bird.
+# Trained hierarchically (a turkey also scores as bird), compiled with 16-bit class-score outputs;
+# decoded by yolo_decode.decode_split_dfl (picked automatically from the 64-channel box heads).
+# On the 8-bit emulation at 0.25 (CV/greatlakes/RUNLOG.md 12-05): T1 AP50 0.903, birds called
+# turkey 1.3%, people called turkey 0.67%, 16 px turkeys found 0.58. Not the default until it
+# passes the Pi gates (CV/V3-NOW.md): ui-enable --model v3 selects it.
+HEF_V3 = MODEL_DIR / "f26_turkey_v3.hef"
+
+# Which model class ids mean "turkey", "person" and "bird". W26's models: 0 turkey,
 # 1 person, 2 vehicle. COCO models (dev only): 14 bird, 0 person.
-MODEL_CLASSES = _env("MODEL_CLASSES", "w26")
+# "auto" (default) picks v3 for a HEF whose name contains "v3", else w26.
+# A class set's "conf" entries override CONF_THRESH for that model, unless the
+# matching VISION_CONF_* variable is set.
+MODEL_CLASSES = _env("MODEL_CLASSES", "auto")
 CLASS_SETS = {
     "w26":  {"names": {0: "turkey", 1: "person", 2: "vehicle"}, "turkey": {0}, "person": {1}},
     "coco": {"names": {14: "turkey", 0: "person"}, "turkey": {14}, "person": {0}},
+    # v3 was selected and gated at 0.25 (V3-DESIGN 15.5); bird boxes at 0.25 too
+    "v3":   {"names": {0: "turkey", 1: "person", 2: "vehicle", 3: "bird"},
+             "turkey": {0}, "person": {1}, "bird": {3},
+             "conf": {"turkey": 0.25, "bird": 0.25}},
 }
+
+
+def class_set_for(hef_path=None, classes=None):
+    """Class set name for a model: an explicit name wins, then MODEL_CLASSES, else auto."""
+    name = classes or MODEL_CLASSES
+    if name != "auto":
+        return name
+    return "v3" if hef_path is not None and "v3" in Path(hef_path).stem else "w26"
 
 # Per-class confidence thresholds. W26 deployed turkey 0.30, person 0.80, vehicle 0.95.
 CONF_THRESH = {
     "turkey": _env("CONF_TURKEY", 0.30, float),
     "person": _env("CONF_PERSON", 0.80, float),
     "vehicle": 0.95,
+    "bird": _env("CONF_BIRD", 0.25, float),
 }
 DECODE_CONF = min(CONF_THRESH.values())     # floor used inside the decoder before per-class filtering
+
+# v3 turkey-bird merge (V3-DESIGN 11.3): a turkey box and a bird box on the same animal (IoU over
+# this) become one detection, named turkey if its turkey score passes CONF_THRESH["turkey"], else bird.
+MERGE_IOU = 0.7
+# Which classes go into the published Turkeys list: "turkey" (default, today's behavior) or "turkey,bird".
+TRIGGER_CLASSES = set(_env("TRIGGER_CLASSES", "turkey").split(","))
 
 # ── Confirmation (replaces W26's pass-through filter) ────────────────────────
 # A track is confirmed when it was seen in at least CONFIRM_K of its last

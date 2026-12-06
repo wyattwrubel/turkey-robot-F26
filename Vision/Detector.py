@@ -18,21 +18,24 @@ and only calls it from there.
 
 import contextlib
 import time
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
 from Vision import config
-from Vision.yolo_decode import decode, decode_split, guess_layout, letterbox, unletterbox
+from Vision.yolo_decode import (box_iou, decode, decode_split, decode_split_dfl, guess_layout, is_dfl,
+                                letterbox, unletterbox)
 
 
 @dataclass
 class Detection:
     cls: int              # model class id
-    name: str             # "turkey" | "person" | other
+    name: str             # "turkey" | "person" | "bird" (v3) | other
     conf: float
     box: tuple            # x1, y1, x2, y2 in image pixels
+    scores: dict = field(default_factory=dict)   # v3 merge keeps both: {"turkey": s, "bird": s}
 
 
 class _HailoBackend:
@@ -64,8 +67,11 @@ class _HailoBackend:
         rgb = cv2.cvtColor(lb, cv2.COLOR_BGR2RGB)
         res = self.pipe.infer({self.input_name: rgb[np.newaxis]})
         if self.split:
-            self.layout = "split"
-            boxes, scores, classes = decode_split(res.values(), (self.in_w, self.in_h), self.conf)
+            outs = list(res.values())
+            if self.layout is None:
+                self.layout = "split_dfl" if is_dfl(outs) else "split"
+            dec = decode_split_dfl if self.layout == "split_dfl" else decode_split
+            boxes, scores, classes = dec(outs, (self.in_w, self.in_h), self.conf)
         else:
             out = res[self.output_names[0]]
             if self.layout is None:
@@ -92,15 +98,49 @@ class _PtBackend:
         pass
 
 
+def merge_turkey_bird(dets, turkey_thresh, iou=None):
+    """V3-DESIGN 11.3: a turkey box and a bird box on the same animal (IoU over config.MERGE_IOU)
+    become one detection, turkey if its turkey score passes turkey_thresh, else bird; both scores
+    are kept. The hierarchical model scores a turkey as bird too, so without this one animal would
+    publish twice."""
+    iou = config.MERGE_IOU if iou is None else iou
+    turkeys = [d for d in dets if d.name == "turkey"]
+    birds = [d for d in dets if d.name == "bird"]
+    used = set()
+    for t in turkeys:
+        best, bi = 0.0, None
+        for i, b in enumerate(birds):
+            if i in used:
+                continue
+            v = box_iou(t.box, b.box)
+            if v > best:
+                best, bi = v, i
+        if bi is not None and best > iou:
+            used.add(bi)
+            t.scores["bird"] = birds[bi].scores.get("bird", birds[bi].conf)
+            if t.conf < turkey_thresh:          # can't happen after per-class filtering; kept for clarity
+                t.name, t.conf = "bird", birds[bi].conf
+    return [d for d in dets if d.name != "bird"] + [b for i, b in enumerate(birds) if i not in used]
+
+
 class Detector:
     def __init__(self, backend=None, hef_path=None, pt_path=None, classes=None):
         self.backend_name = backend or config.BACKEND
-        cs = config.CLASS_SETS[classes or config.MODEL_CLASSES]
+        hef = hef_path or config.HEF_PATH
+        self.class_set = config.class_set_for(hef if self.backend_name == "hailo" else None, classes)
+        cs = config.CLASS_SETS[self.class_set]
         self.names, self.turkey_ids, self.person_ids = cs["names"], cs["turkey"], cs["person"]
+        self.bird_ids = cs.get("bird", set())
+        # per-model thresholds: the class set's "conf" wins unless VISION_CONF_<NAME> is set
+        self.thresh = dict(config.CONF_THRESH)
+        for k, v in cs.get("conf", {}).items():
+            if f"VISION_CONF_{k.upper()}" not in os.environ:
+                self.thresh[k] = v
+        decode_conf = min(self.thresh[k] for k in ("turkey", "person", "bird") if k in self.thresh)
         if self.backend_name == "hailo":
-            self._b = _HailoBackend(hef_path or config.HEF_PATH, config.DECODE_CONF)
+            self._b = _HailoBackend(hef, decode_conf)
         elif self.backend_name == "pt":
-            self._b = _PtBackend(pt_path or config.PT_PATH, config.PT_IMGSZ, config.DECODE_CONF)
+            self._b = _PtBackend(pt_path or config.PT_PATH, config.PT_IMGSZ, decode_conf)
         else:
             raise ValueError(f"Detector backend must be 'hailo' or 'pt', got {self.backend_name!r}")
         self._t_last = None
@@ -127,11 +167,15 @@ class Detector:
                 name = "turkey"
             elif c in self.person_ids:
                 name = "person"
+            elif c in self.bird_ids:
+                name = "bird"
             else:
                 continue
-            if s < config.CONF_THRESH[name]:
+            if s < self.thresh[name]:
                 continue
-            out.append(Detection(c, name, float(s), tuple(float(v) for v in box)))
+            out.append(Detection(c, name, float(s), tuple(float(v) for v in box), {name: float(s)}))
+        if self.bird_ids:
+            out = merge_turkey_bird(out, self.thresh["turkey"])
 
         now = time.perf_counter()
         if self._t_last is not None:

@@ -13,6 +13,11 @@ Layouts (picked from the output shape):
   split: one box output (H, W, 4) and one class output (H, W, nc) per stride, as in
         W26's turkey_640_v4.hef. Boxes are left/top/right/bottom distances from the
         cell center in cells (YOLO26, no DFL); class values are logits (sigmoid here).
+  split_dfl: YOLOv8 split heads (v3, f26_turkey_v3.hef): per stride one box output
+        (H, W, 64) = 4 sides x 16 distance bins (DFL) and one class output (H, W, nc)
+        of logits. Multi-label: every (cell, class) at or above conf is a candidate,
+        then class-aware NMS, as the compile gate's reference decoder does
+        (CV/hailo_kit/compile_v3.py decode), so robot boxes match the 8-bit emulation.
 
 Why split matters (found on the robot 11-13): W26's single-output HEFs pack boxes
 (0 to ~770 px) and class scores (0 to 1) into ONE uint8 tensor with one scale, so
@@ -156,3 +161,58 @@ def decode_split(outputs, net_wh, conf, iou=0.45):
     boxes, scores, classes = np.concatenate(B), np.concatenate(S), np.concatenate(C).astype(int)
     k = nms(boxes, scores, classes, iou)
     return boxes[k], scores[k], classes[k]
+
+
+# ---------------------------------------------------------------- v3: YOLOv8 DFL split heads
+
+REG_MAX = 16          # YOLOv8 box bins per side
+
+
+def is_dfl(outputs):
+    """True if the split outputs carry YOLOv8 DFL box heads (64 channels)."""
+    return any(np.asarray(v).shape[-1] == 4 * REG_MAX for v in outputs)
+
+
+def decode_split_dfl(outputs, net_wh, conf, iou=0.45, max_det=300):
+    """outputs: iterable of arrays, per stride one (H, W, 64) DFL box output and one
+    (H, W, nc) class-logit output, in any order. Returns boxes (k,4) x1y1x2y2 in network
+    pixels, scores (k,), classes (k,); multi-label (a cell can give a turkey and a bird
+    box), class-aware NMS, sorted by score."""
+    groups = {}
+    for v in outputs:
+        a = np.squeeze(np.asarray(v, dtype=np.float32))
+        if a.ndim != 3:
+            raise ValueError(f"split output must be (H, W, C), got {a.shape}")
+        h, w, c = a.shape
+        groups.setdefault((h, w), {})["box" if c == 4 * REG_MAX else "cls"] = a
+    B, S, C = [], [], []
+    bins = np.arange(REG_MAX, dtype=np.float32)
+    for (h, w), g in groups.items():
+        if "box" not in g or "cls" not in g:
+            raise ValueError(f"stride {h}x{w} is missing its DFL box or class output")
+        stride = net_wh[0] / w
+        prob = 1.0 / (1.0 + np.exp(-g["cls"]))
+        ys, xs, ks = np.nonzero(prob >= conf)
+        if len(ys) == 0:
+            continue
+        d = g["box"][ys, xs].reshape(-1, 4, REG_MAX)          # only candidate cells
+        d = np.exp(d - d.max(-1, keepdims=True))
+        d /= d.sum(-1, keepdims=True)
+        ltrb = (d * bins).sum(-1)
+        cx, cy = xs + 0.5, ys + 0.5
+        boxes = np.stack([cx - ltrb[:, 0], cy - ltrb[:, 1], cx + ltrb[:, 2], cy + ltrb[:, 3]], 1) * stride
+        B.append(boxes); S.append(prob[ys, xs, ks]); C.append(ks)
+    if not B:
+        return np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, int)
+    boxes, scores, classes = np.concatenate(B), np.concatenate(S), np.concatenate(C).astype(int)
+    k = nms(boxes, scores, classes, iou)[:max_det]
+    return boxes[k], scores[k], classes[k]
+
+
+def box_iou(a, b):
+    """IoU of two x1y1x2y2 boxes."""
+    xx1, yy1 = max(a[0], b[0]), max(a[1], b[1])
+    xx2, yy2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(xx2 - xx1, 0.0) * max(yy2 - yy1, 0.0)
+    ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / ua if ua > 0 else 0.0

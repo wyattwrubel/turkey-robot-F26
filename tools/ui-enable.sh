@@ -6,7 +6,8 @@
 #                          (the old operator page was retired 2026-12-03)
 #   ui-enable --link       print the link only, don't open a browser
 #   ui-enable --model v1   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
-#                          v2 = f26_turkey_v2 (adds people + other birds). No --model = Vision's own
+#                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3 (YOLOv8s,
+#                          4 classes with bird; sets its class set too). No --model = Vision's own
 #                          default (v2 if it's on the Pi). Combine freely: ui-enable --full --model v1
 #   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: speed
 #                          limit + wheel sliders, AUTO chase). Asks you to type "drive" first
@@ -51,11 +52,12 @@ for arg in "$@"; do
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
-[ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1 or v2" >&2; exit 2; }
+[ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2 or v3" >&2; exit 2; }
 case "$MODEL" in
   "") MODEL_ENV="" ;;
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
-  *) echo "ui-enable: unknown model '$MODEL' (use v1 or v2)" >&2; exit 2 ;;
+  v3) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3" ;;
+  *) echo "ui-enable: unknown model '$MODEL' (use v1, v2 or v3)" >&2; exit 2 ;;
 esac
 
 if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then

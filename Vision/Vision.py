@@ -93,6 +93,7 @@ CLASS_COLORS = {
     "turkey":  (0,   165, 255),   # amber/orange
     "person":  (255, 100,   0),   # blue
     "vehicle": (0,     0, 220),   # red
+    "bird":    (0,   220, 220),   # yellow: v3 non-turkey bird (published only if TRIGGER_CLASSES has bird)
     "candidate": (160, 160, 160), # grey: seen, not yet confirmed
 }
 DEFAULT_COLOR = (0, 255, 0)       # green fallback for unknown classes
@@ -472,7 +473,8 @@ class VisionObject:
         dets, info = await loop.run_in_executor(self._det_executor, self._detector, frame)
         h, w = frame.shape[:2]
 
-        turkeys = [d for d in dets if d.name == "turkey"]
+        # v3: VISION_TRIGGER_CLASSES=turkey,bird also sends merged bird detections to the planner
+        turkeys = [d for d in dets if d.name in vcfg.TRIGGER_CLASSES]
         humans  = [d for d in dets if d.name == "person"]
         self._confirmer.update(turkeys, w)
         confirmed = self._confirmer.confirmed_tracks()

@@ -1,0 +1,112 @@
+"""Checks for cv/v8-decoder (v3, YOLOv8s DFL split heads). No hardware needed. From the repo root:
+   python Vision/tests/check_decoder.py [decoder_fixture.npz]
+
+1. synthetic DFL heads: a known box comes back at the right place and class
+2. multi-label: one cell over threshold for turkey and bird gives both, class-aware NMS keeps both
+3. layout detection: 64-channel box heads pick the DFL path; YOLO26 4-channel heads keep the old path
+4. turkey-bird merge (V3-DESIGN 11.3) and the v3 class set / thresholds
+5. optional: raw 8-bit-emulated outputs of the real S2d HEF (made on Great Lakes from the compiled
+   HAR) decoded here vs the compile gate's reference decoder: same boxes, IoU >= 0.99, score within 0.01
+"""
+import os, sys
+
+import numpy as np
+
+sys.path.insert(0, os.getcwd())
+from Vision import config
+from Vision.yolo_decode import REG_MAX, box_iou, decode_split, decode_split_dfl, is_dfl
+
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
+    fails += 0 if ok else 1
+
+
+def logit(p):
+    return np.log(p / (1 - p))
+
+
+def heads(nc=4, net=640, cells=()):
+    """Empty DFL heads for strides 8/16/32 (80, 40, 20 cells). cells: (stride, i, j, ltrb, {cls: p})."""
+    outs = {}
+    for s in (8, 16, 32):
+        n = net // s
+        box = np.zeros((n, n, 4 * REG_MAX), np.float32)
+        cls = np.full((n, n, nc), logit(0.001), np.float32)
+        outs[s] = [box, cls]
+    for s, i, j, ltrb, probs in cells:
+        box, cls = outs[s]
+        for side, d in enumerate(ltrb):           # one-hot bin at integer distance d (in cells)
+            v = np.full(REG_MAX, -20.0, np.float32); v[int(d)] = 20.0
+            box[i, j, side * REG_MAX:(side + 1) * REG_MAX] = v
+        for k, p in probs.items():
+            cls[i, j, k] = logit(p)
+    flat = []
+    for s in (32, 8, 16):                          # any order
+        flat += outs[s][::-1]
+    return flat
+
+
+# 1. synthetic box: stride 16, cell (i=10, j=20), distances l=2 t=3 r=4 b=5 cells
+outs = heads(cells=[(16, 10, 20, (2, 3, 4, 5), {0: 0.9})])
+b, s, c = decode_split_dfl(outs, (640, 640), 0.25)
+exp = np.array([(20.5 - 2) * 16, (10.5 - 3) * 16, (20.5 + 4) * 16, (10.5 + 5) * 16])
+check("one box decoded", len(b) == 1, str(len(b)))
+check("box position (DFL expectation)", len(b) == 1 and np.abs(b[0] - exp).max() < 0.01, f"{b[0] if len(b) else None} vs {exp}")
+check("class and score", len(b) == 1 and c[0] == 0 and abs(s[0] - 0.9) < 1e-4)
+check("below threshold gives nothing", len(decode_split_dfl(heads(), (640, 640), 0.25)[0]) == 0)
+
+# 2. multi-label: turkey 0.8 and bird 0.7 on one cell -> two boxes; same class duplicate suppressed
+outs = heads(cells=[(8, 40, 40, (3, 3, 3, 3), {0: 0.8, 3: 0.7}),
+                    (8, 40, 41, (3, 3, 3, 3), {0: 0.6})])
+b, s, c = decode_split_dfl(outs, (640, 640), 0.25)
+check("multi-label keeps turkey and bird", sorted(c.tolist()) == [0, 3], str(c.tolist()))
+check("sorted by score", list(s) == sorted(s, reverse=True))
+
+# 3. layout detection
+check("is_dfl on v3 heads", is_dfl(heads()))
+yolo26 = [np.zeros((80, 80, 4), np.float32), np.full((80, 80, 3), -9, np.float32)]
+check("YOLO26 heads are not DFL", not is_dfl(yolo26))
+check("old decode_split still runs", len(decode_split(yolo26, (640, 640), 0.25)[0]) == 0)
+
+# 4. merge and class set
+from Vision.Detector import Detection, merge_turkey_bird
+t = Detection(0, "turkey", 0.6, (100, 100, 140, 160), {"turkey": 0.6})
+bd = Detection(3, "bird", 0.8, (101, 99, 141, 161), {"bird": 0.8})
+other = Detection(3, "bird", 0.5, (400, 100, 420, 120), {"bird": 0.5})
+m = merge_turkey_bird([t, bd, other], 0.25)
+check("merge: one turkey + the far bird", sorted(d.name for d in m) == ["bird", "turkey"], str([d.name for d in m]))
+check("merge keeps both scores", any(d.name == "turkey" and d.scores.get("bird") == 0.8 for d in m))
+check("v3 class set auto from HEF name", config.class_set_for("/x/f26_turkey_v3.hef") == "v3"
+      and config.class_set_for("/x/f26_turkey_v2.hef") == "w26")
+cs = config.CLASS_SETS["v3"]
+check("v3: bird id 3, turkey 0.25", cs["bird"] == {3} and cs["conf"]["turkey"] == 0.25)
+check("bird threshold exists", "bird" in config.CONF_THRESH)
+
+# 5. real HEF outputs (8-bit emulation) vs the compile gate's reference decoder
+if len(sys.argv) > 1:
+    z = np.load(sys.argv[1])
+    outs = [z[k] for k in sorted(k for k in z.files if k.startswith("out"))]
+    n, worst_iou, worst_s, count_ok = len(z["files"]), 1.0, 0.0, 0
+    for j in range(n):
+        b, s, c = decode_split_dfl([o[j] for o in outs], (640, 640), 0.25)
+        ref = z[f"ref{j}"]                       # rows: cls, score, x1, y1, x2, y2 (letterboxed px)
+        count_ok += len(b) == len(ref)
+        for row in ref:
+            cand = [k for k in range(len(b)) if c[k] == int(row[0])]
+            best = max(cand, key=lambda k: box_iou(b[k], row[2:6]), default=None)
+            if best is None:
+                worst_iou = 0.0; continue
+            worst_iou = min(worst_iou, box_iou(b[best], row[2:6]))
+            worst_s = max(worst_s, abs(s[best] - row[1]))
+    check("real HEF: box count matches reference", count_ok == n, f"{count_ok}/{n} images")
+    check("real HEF: worst IoU >= 0.99", worst_iou >= 0.99, f"{worst_iou:.4f}")
+    check("real HEF: score within 0.01", worst_s <= 0.01, f"{worst_s:.4f}")
+else:
+    print("[SKIP] real HEF comparison (pass decoder_fixture.npz)")
+
+print("ALL PASS" if fails == 0 else f"{fails} FAILED")
+sys.exit(1 if fails else 0)
