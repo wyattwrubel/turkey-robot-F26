@@ -56,7 +56,7 @@ done
 case "$MODEL" in
   "") MODEL_ENV="" ;;
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
-  v3) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3" ;;
+  v3) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
   *) echo "ui-enable: unknown model '$MODEL' (use v1, v2 or v3)" >&2; exit 2 ;;
 esac
 

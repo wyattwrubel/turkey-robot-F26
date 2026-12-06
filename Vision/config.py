@@ -41,6 +41,9 @@ CALIB_PATH = CALIB_DIR / f"camera_{CAMERA_WIDTH}x{CAMERA_HEIGHT}.json"
 # "pt":    in-process with Ultralytics (laptop dev, recorded video; slow on the Pi CPU)
 # "laptop": W26's path, boxes arrive from a laptop on ports 8765/8766 (fallback)
 BACKEND = _env("BACKEND", "hailo")
+# 1 = a detector that fails to load stops vision instead of falling back to the laptop path
+# (which nothing serves on the robot). Default 0, today's behavior; ui-enable --model v3 sets 1.
+REQUIRE_DETECTOR = bool(_env("REQUIRE_DETECTOR", 0, int))
 
 MODEL_DIR = Path(_env("MODEL_DIR", str(Path.home() / "ME450" / "Sandbox" / "hef")))
 # W26's turkey_640_v4.hef = turkey_640.pt compiled with split heads (box + class per stride).

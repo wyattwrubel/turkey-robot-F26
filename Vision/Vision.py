@@ -360,6 +360,12 @@ class VisionObject:
                 # no HEF file, or the Hailo busy. Fall back to the laptop path, loudly.
                 print(f"[Vision] !!! In-process detector failed ({type(e).__name__}: {e}). "
                       f"Falling back to laptop detections on port {DETECT_PORT}.")
+                if vcfg.REQUIRE_DETECTOR:
+                    # v3 (ui-enable --model v3): no laptop runs, so a fallback would mean a robot
+                    # with no vision that looks fine in the UI. Stop vision instead (legacy audit 12-05).
+                    cam.release()
+                    raise RuntimeError("VISION_REQUIRE_DETECTOR=1 and the in-process detector "
+                                       f"failed to load: {type(e).__name__}: {e}") from e
                 self.InProcess = False
 
         period = 1.0 / CAMERA_FPS
