@@ -65,15 +65,28 @@ if ! ssh "${SSH_OPTS[@]}" "$TARGET" 'sudo -n shutdown -h now' 2>/dev/null; then
 fi
 
 # 3. Wait until it's actually off: SSH refused first, then no reply to ping.
-for _ in $(seq 1 30); do
+# A shutdown takes 1-2 minutes on this Pi (Sat 2026-12-05: still answering ping at 60 s, off soon
+# after), most likely one service waiting out systemd's 90 s stop timeout. Wait up to 3 minutes.
+WAIT_S=180
+START=$(date +%s)
+SSH_GONE=0
+printf "Waiting for it to power off"
+while [ $(( $(date +%s) - START )) -lt "$WAIT_S" ]; do
   if ! ping -c 1 -t 1 "$HOST" >/dev/null 2>&1 && ! ping -c 1 -W 1 "$HOST" >/dev/null 2>&1; then
-    echo "The Pi is off."
+    echo
+    echo "The Pi is off ($(( $(date +%s) - START )) s)."
     echo "  Red LED on, green dark = safe. Press the UPS HAT's power button to cut power fully."
     echo "  Master switch off too if you're done (the LiDAR draws from the drivetrain battery)."
     exit 0
   fi
-  sleep 2
+  if [ "$SSH_GONE" = 0 ] && ! ssh "${SSH_OPTS[@]}" -o ConnectTimeout=2 "$TARGET" true 2>/dev/null; then
+    SSH_GONE=1
+    printf " (logins closed, finishing up)"
+  fi
+  printf "."
+  sleep 3
 done
-echo "pi-shutdown: the Pi still answers after 60 s. Wait for the green LED to stop blinking," >&2
+echo
+echo "pi-shutdown: the Pi still answers after $WAIT_S s. Wait for the green LED to stop blinking," >&2
 echo "  then check again; don't cut power while it's blinking." >&2
 exit 1
