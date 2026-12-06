@@ -332,6 +332,100 @@ function applyLidar(m) {
   const f = m.front == null ? 'path clear' : `${m.front.toFixed(2)} m ahead`
   const n = m.nearest == null ? '' : ` · nearest ${m.nearest.toFixed(2)} m at ${m.bearing}°`
   lidarDetail = f + n
+  if (m.scan) { _lidarScan = m.scan; _lidarMs = Date.now(); _lidarMode = m.mode || '' }
+  _lidarNearest = m.nearest
+  drawLidar()
+}
+
+// ── Live LiDAR view (12-05) ───────────────────────────────────
+// Top-down, front = up, the dot = the sensor. Faint wedge = the Hokuyo's 270 deg field of view
+// (the 90 deg behind it is blind). Filled shape = free space out to the first return in each
+// 1 deg direction; bright dots = the returns themselves. Directions with no return inside the
+// view are drawn out to the edge. Scan angles: 0 = straight ahead, + = left (Sensors/
+// LidarPublisher.scan_bins). Click the box to change the range shown.
+const LIDAR_RANGES_M = [2, 5, 10, 30]
+const LIDAR_STALE_MS = 1500
+let _lidarScan = null, _lidarMs = 0, _lidarMode = '', _lidarNearest = null
+let _lidarRangeIdx = 1
+
+function drawLidar() {
+  const cv = document.getElementById('lidar-canvas')
+  if (!cv) return
+  const dpr = window.devicePixelRatio || 1
+  const w = cv.clientWidth, h = cv.clientHeight
+  if (!w || !h) return
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr)
+  }
+  const g = cv.getContext('2d')
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.clearRect(0, 0, w, h)
+  const cx = w / 2, cy = h / 2
+  const R = Math.min(w, h) / 2 - 6                      // pixels for the full view range
+  const viewM = LIDAR_RANGES_M[_lidarRangeIdx]
+  const px = R / viewM
+  const toXY = (deg, r) => {                            // + deg = left of forward (up)
+    const a = deg * Math.PI / 180
+    return [cx - Math.sin(a) * r * px, cy - Math.cos(a) * r * px]
+  }
+  const fresh = _lidarScan && Date.now() - _lidarMs < LIDAR_STALE_MS
+
+  // field of view: 270 deg wedge, front up (canvas angles: 0 = +x, clockwise)
+  g.beginPath(); g.moveTo(cx, cy)
+  g.arc(cx, cy, R, (-90 - 135) * Math.PI / 180, (-90 + 135) * Math.PI / 180)
+  g.closePath()
+  g.fillStyle = 'rgba(0,212,255,0.05)'; g.fill()
+  g.strokeStyle = 'rgba(0,212,255,0.25)'; g.lineWidth = 1; g.stroke()
+
+  // range rings at 1/4, 1/2, 3/4 of the view
+  g.strokeStyle = 'rgba(255,255,255,0.08)'
+  for (const f of [0.25, 0.5, 0.75]) { g.beginPath(); g.arc(cx, cy, R * f, 0, 2 * Math.PI); g.stroke() }
+
+  if (fresh) {
+    const s = _lidarScan, rc = s.r_cm
+    g.beginPath(); g.moveTo(cx, cy)
+    for (let i = 0; i < rc.length; i++) {
+      const deg = s.start_deg + i * s.step_deg
+      const r = rc[i] > 0 ? Math.min(rc[i] / 100, viewM) : viewM
+      const [x, y] = toXY(deg, r)
+      g.lineTo(x, y)
+    }
+    g.closePath()
+    g.fillStyle = 'rgba(0,212,255,0.22)'; g.fill()
+    g.fillStyle = '#00d4ff'
+    for (let i = 0; i < rc.length; i++) {
+      if (rc[i] <= 0 || rc[i] / 100 > viewM) continue
+      const [x, y] = toXY(s.start_deg + i * s.step_deg, rc[i] / 100)
+      g.fillRect(x - 1, y - 1, 2, 2)
+    }
+  }
+
+  // the sensor
+  g.beginPath(); g.arc(cx, cy, 4, 0, 2 * Math.PI)
+  g.fillStyle = fresh ? '#ffffff' : 'rgba(255,255,255,0.35)'; g.fill()
+  g.beginPath(); g.moveTo(cx, cy - 10); g.lineTo(cx - 4, cy - 4); g.lineTo(cx + 4, cy - 4); g.closePath()
+  g.fill()
+
+  g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = '11px "Courier New", monospace'
+  g.textAlign = 'left'; g.fillText(`${viewM} m`, cx + 4, cy - R + 12)
+  if (!fresh) {
+    g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.55)'; g.font = '13px "Courier New", monospace'
+    g.fillText(_lidarScan ? 'NO DATA (stale)' : 'NO LIDAR DATA', cx, cy + R * 0.5)
+  }
+  const sub = document.getElementById('lidar-sub')
+  if (sub) {
+    sub.textContent = !fresh ? 'no data'
+      : `${_lidarMode === 'sim' ? 'simulated · ' : ''}nearest ${_lidarNearest == null ? '—' : _lidarNearest.toFixed(2) + ' m'}`
+  }
+}
+
+function _initLidarView() {
+  const cv = document.getElementById('lidar-canvas')
+  if (!cv) return
+  cv.addEventListener('click', () => { _lidarRangeIdx = (_lidarRangeIdx + 1) % LIDAR_RANGES_M.length; drawLidar() })
+  window.addEventListener('resize', drawLidar)
+  setInterval(drawLidar, 500)                           // shows NO DATA once scans stop
+  drawLidar()
 }
 
 // ── GPS / IMU / drivetrain status dots ────────────────────────
@@ -829,6 +923,7 @@ function _reloadCamImg(img) {
 buildServos()
 buildWheels()
 updateWheelRange()
+_initLidarView()
 buildAudio()
 updateSliderBg(document.getElementById('spd-range'))
 _applyModeUI()

@@ -179,13 +179,14 @@ class PanelDiagnostics:
 
     async def Lidar_Receiver(self, data: dict, broadcast_fn) -> None:
         """
-        LiDAR summaries (Sensors/LidarPublisher.py, 10 Hz) for the page's LIDAR dot. Every one
-        marks the source as alive; the page gets at most two a second.
+        LiDAR summaries (Sensors/LidarPublisher.py, 10 Hz) for the page's LIDAR dot and the live
+        LiDAR view (the binned scan). Every one marks the source as alive; the page gets at most
+        five a second.
           {"Id": "Lidar", "Front_m": ..., "Nearest_m": ..., "Bearing_deg": ..., "Points": ...}
         """
         self._robot.mark_seen("lidar")
         now = time.monotonic()
-        if now - self._lidar_sent < 0.5:
+        if now - self._lidar_sent < 0.2:
             return
         self._lidar_sent = now
         await broadcast_fn({
@@ -194,6 +195,8 @@ class PanelDiagnostics:
             "nearest": data.get("Nearest_m"),
             "bearing": data.get("Bearing_deg"),
             "points":  data.get("Points"),
+            "mode":    data.get("Mode"),
+            "scan":    data.get("Scan"),
         })
 
     async def Slip_Receiver(self, data: dict) -> None: 

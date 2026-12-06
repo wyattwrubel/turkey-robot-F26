@@ -406,6 +406,27 @@ def check_servo_board_writes():
 
 
 # ── Camera stream keepalive: a full frame, never an empty part (12-03) ───────
+def check_lidar_view():
+    """12-05: the presentation page draws the live LiDAR scan; Diagnostics forwards it."""
+    from Robot import Robot
+    from Diagnostics import PanelDiagnostics
+    sent = []
+
+    async def bc(m):
+        sent.append(m)
+    d = PanelDiagnostics(Robot())
+    scan = {"start_deg": -135, "step_deg": 1, "r_cm": [100] * 271}
+    asyncio.run(d.Lidar_Receiver({"Id": "Lidar", "Mode": "real", "Front_m": None, "Nearest_m": 1.0,
+                                  "Bearing_deg": 0.0, "Points": 1081, "Scan": scan}, bc))
+    check("LiDAR view: the UI forwards the binned scan and the mode to the page",
+          sent and sent[-1].get("scan") == scan and sent[-1].get("mode") == "real", str(sent[-1].keys() if sent else None))
+    page = (REPO / "UserInterface" / "WebsitePresent" / "index.html").read_text()
+    js = (REPO / "UserInterface" / "WebsitePresent" / "script.js").read_text()
+    check("presentation page: LiDAR box (canvas) beside the status cards, drawn from 'lidar' messages",
+          'id="lidar-canvas"' in page and 'class="status-split"' in page and "function drawLidar()" in js
+          and "_initLidarView()" in js and "LIDAR_STALE_MS" in js)
+
+
 def check_camera_keepalive():
     from Camera import PanelCamera
     cam = PanelCamera()
@@ -590,6 +611,7 @@ def main():
     check_servo_limits()
     check_servo_board_writes()
     check_camera_keepalive()
+    check_lidar_view()
     check_wheel_sliders()
     check_sites()
     check_sources()

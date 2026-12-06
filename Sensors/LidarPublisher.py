@@ -61,6 +61,24 @@ class FakeLidar:
         return mm.astype(int).tolist()
 
 
+SCAN_START_DEG, SCAN_STEP_DEG, SCAN_BINS = -135, 1, 271    # the UI's live view (12-05)
+
+
+def scan_bins(ranges_mm, angles_rad):
+    """The scan for the UI's live LiDAR view: the nearest valid return in each 1 degree bin from
+    -135 (right) to +135 (left), sensor frame, 0 = straight ahead, in cm; 0 = no return there.
+    271 small ints instead of 1,081 floats, so the page can redraw it 5 times a second."""
+    r = np.asarray(ranges_mm, dtype=np.float64) / 1000.0
+    deg = np.degrees(np.asarray(angles_rad, dtype=np.float64))
+    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
+    idx = np.floor((deg - SCAN_START_DEG) / SCAN_STEP_DEG + 0.5).astype(int)
+    ok &= (idx >= 0) & (idx < SCAN_BINS)
+    best = np.full(SCAN_BINS, np.inf)
+    np.minimum.at(best, idx[ok], r[ok])
+    cm = np.where(np.isfinite(best), np.round(best * 100.0), 0)
+    return {"start_deg": SCAN_START_DEG, "step_deg": SCAN_STEP_DEG, "r_cm": cm.astype(int).tolist()}
+
+
 class LidarDriver:
     def __init__(self, publisher, mode="real", obstacles=None, hokuyo=None):
         if mode not in ("real", "sim"):
@@ -94,7 +112,7 @@ class LidarDriver:
         return {"Id": "Lidar", "Mode": self.mode, "Front_m": _finite(s["front_m"]),
                 "Nearest_m": _finite(s["nearest_m"]),
                 "Bearing_deg": None if s["bearing_deg"] is None else round(s["bearing_deg"], 1),
-                "Points": s["n"], "t": time.monotonic()}
+                "Points": s["n"], "Scan": scan_bins(ranges, self.angles), "t": time.monotonic()}
 
     async def read_once(self):
         """One scan -> summary, or None if the scan failed (nothing is published then)."""

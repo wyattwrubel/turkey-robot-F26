@@ -11,6 +11,9 @@
 #   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: speed
 #                          limit + wheel sliders, AUTO chase). Asks you to type "drive" first
 #                          (--yes skips it), and refuses unless all four RoboClaws are on USB.
+#   LiDAR: deter turns the live LiDAR view on by itself when /dev/ttyLidar is plugged in (view
+#                          only, nothing to guard). Full needs --lidar (ui-enable --full --lidar),
+#                          because there it also arms the obstacle guard on the wheels.
 #   ui-disable             stop it
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
@@ -32,6 +35,7 @@ MODEL=""
 EXPECT_MODEL=0
 PROFILE="deter"
 ASSUME_YES=0
+WANT_LIDAR=0
 for arg in "$@"; do
   if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
@@ -42,7 +46,8 @@ for arg in "$@"; do
     --model=*) MODEL="${arg#--model=}" ;;
     --full) PROFILE="full" ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --lidar) WANT_LIDAR=1 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -100,7 +105,13 @@ if [ "'"$PROFILE"'" = "full" ]; then
   N=0; for i in 0 1 2 3; do [ -e /dev/ttyMotor$i ] && N=$((N+1)); done
   [ "$N" = 4 ] || { echo "NOMOTORS $N"; exit 0; }
 fi
-'"$MODEL_ENV"' nohup setsid UserInterface/.venv/bin/python -u Main.py --profile '"$PROFILE"' --ui '"$UI_PAGE"' \
+LIDAR_ARG=""
+if [ "'"$WANT_LIDAR"'" = 1 ] || [ "'"$PROFILE"'" = "deter" ]; then
+  if [ -e /dev/ttyLidar ]; then LIDAR_ARG="--lidar real"
+  elif [ "'"$WANT_LIDAR"'" = 1 ]; then echo "NOLIDAR"; exit 0
+  fi
+fi
+'"$MODEL_ENV"' nohup setsid UserInterface/.venv/bin/python -u Main.py --profile '"$PROFILE"' --ui '"$UI_PAGE"' $LIDAR_ARG \
   > ~/ME450/ui-enable.log 2>&1 < /dev/null &
 echo $! > ~/ME450/ui-enable.pid
 echo "STARTED pid $!"
@@ -110,6 +121,10 @@ OUT=$(ssh "${SSH_OPTS[@]}" "$TARGET" "$REMOTE") || { echo "ui-enable: starting M
 case "$OUT" in
   NOMODEL*)
     echo "ui-enable: model file not on the Pi: ${OUT#NOMODEL }" >&2
+    exit 1 ;;
+  NOLIDAR*)
+    echo "ui-enable: --lidar asked for, but /dev/ttyLidar isn't on the Pi (LiDAR USB unplugged," >&2
+    echo "  or no 12 V: master switch / fuse / regulator). Not started." >&2
     exit 1 ;;
   NOMOTORS*)
     echo "ui-enable: full mode needs all four RoboClaws on USB; found ${OUT#NOMOTORS } of 4." >&2
@@ -149,7 +164,7 @@ if ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -q "Servo board not answering" ~/ME450/u
 fi
 if [ "$PROFILE" = "full" ]; then
   # The drive safety gate's startup lines (S2) and which heading source came up.
-  ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -iE "^\[(SAFETY|HEADING)\]|IMU" ~/ME450/ui-enable.log | head -6' 2>/dev/null \
+  ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -iE "^\[(SAFETY|HEADING|LIDAR)\]|IMU" ~/ME450/ui-enable.log | head -6' 2>/dev/null \
     | sed 's/^/  /'
   echo "FULL MODE: the wheels can move. Speed limit + wheel sliders are under Manual Controls; E-STOP is bottom left."
 fi

@@ -52,7 +52,7 @@ def probe_all(names, exists=os.path.exists, smbus=None):
             out[name] = (ok, "Hokuyo on USB" if ok else "no LiDAR on USB")
         elif name == "drivetrain":
             n = sum(1 for d in MOTOR_DEVICES if exists(d))
-            out[name] = (n == 4, f"{n} of 4 RoboClaws on USB" + ("" if n else " (drivetrain battery off?)"))
+            out[name] = (n == 4, f"{n} of 4 RoboClaws on USB" + ("" if n else " (drivetrain battery off, or RoboClaw USB unplugged?)"))
         elif name == "imu":
             if _no_i2c(smbus):
                 out[name] = (None, "no I2C on this machine")

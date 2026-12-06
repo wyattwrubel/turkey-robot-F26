@@ -248,5 +248,24 @@ check("Main.py --profile sim with the LiDAR runs 8 s and exits 0",
       run.returncode == 0 and "[LIDAR] Simulated" in out and "Traceback" not in out,
       f"exit {run.returncode}" + ("" if run.returncode == 0 else " · " + out[-300:]))
 
+# 7. Live LiDAR view (12-05): binned scan for the UI, view-only LiDAR in deter
+from Sensors import LidarPublisher as LPUB  # noqa: E402
+ang = np.radians(np.arange(-135.0, 135.01, 0.25))
+rng = np.full(len(ang), 5000.0)                          # 5 m everywhere
+rng[np.abs(np.degrees(ang) - 30.0) < 0.6] = 1200.0         # an object at +30 deg (left), 1.2 m
+rng[np.abs(np.degrees(ang) + 90.0) < 0.6] = 10.0           # an error code (< 20 mm) at -90 deg
+b = LPUB.scan_bins(rng, ang)
+r = b["r_cm"]
+check("scan bins: 271 one-degree bins from -135, nearest return per bin in cm",
+      len(r) == 271 and b["start_deg"] == -135 and r[0] == 500 and r[135 + 30] == 120 and r[135] == 500, f"{r[165]} {r[135]}")
+check("scan bins: a reading under the minimum range is dropped (0 = no return)", r[135 - 90] == 0, str(r[45]))
+check("scan bins are JSON-safe ints", json.dumps(b) is not None and all(isinstance(v, int) for v in r))
+check("deter may run the real LiDAR (view only)", Main.parse_args(["--profile", "deter", "--lidar", "real"]).lidar == "real")
+try:
+    Main.parse_args(["--profile", "deter", "--lidar", "sim"]); ok = False
+except SystemExit:
+    ok = True
+check("deter refuses --lidar sim (no drivetrain pose to simulate from)", ok)
+
 print("\nALL PASS" if FAILS == 0 else f"\n{FAILS} check(s) FAILED")
 sys.exit(1 if FAILS else 0)

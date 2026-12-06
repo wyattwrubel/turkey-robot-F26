@@ -17,9 +17,11 @@ Options:
                      (IMUPLUS, config/heading.py), so the motors can't corrupt it. If it doesn't
                      answer, or with sim on the robot, the drivetrain turns its heading from the
                      wheel speeds instead (W1). Keep the robot still for ~1 s at startup.
-    --lidar real|sim|off  the Hokuyo LiDAR and its obstacle guard (full and sim only).
-                     Defaults: full off (until the LiDAR is wired; then pass --lidar real),
-                     sim sim. real refuses to start if the sensor doesn't answer.
+    --lidar real|sim|off  the Hokuyo LiDAR: obstacle guard + the UI's live LiDAR view.
+                     full: the guard drives the wheels' limits, and real refuses to start if the
+                     sensor doesn't answer. deter (real only, 12-05): view only, no drivetrain to
+                     guard, and a LiDAR that doesn't answer just leaves the view empty.
+                     Defaults: full off (pass --lidar real), deter off, sim sim.
     --run-for N      stop after N seconds (used by tests/check_profiles.py)
 
 A profile builds only the modules it lists, and every subscription below skips a module the
@@ -108,10 +110,10 @@ def parse_args(argv=None):
         ap.error("--gps real|rtk and --imu real only apply to --profile full")
     if args.lidar is None:
         args.lidar = {"full": "off", "sim": "sim"}.get(args.profile, "off")
-    if args.lidar != "off" and not PROFILES[args.profile]["drivetrain"]:
-        ap.error("--lidar only applies to profiles with a drivetrain (full, sim)")
-    if args.lidar == "real" and args.profile != "full":
-        ap.error("--lidar real only applies to --profile full")
+    if args.lidar == "sim" and not PROFILES[args.profile]["drivetrain"]:
+        ap.error("--lidar sim needs a drivetrain to give it a pose (full, sim)")
+    if args.lidar == "real" and args.profile not in ("full", "deter"):
+        ap.error("--lidar real only applies to --profile full or deter")
     return args
 
 
@@ -247,6 +249,13 @@ async def main(args):
     if args.lidar != "off" and Drivetrain:
         Lidar = LidarDriver(Lidar_pub, mode=args.lidar)
         Drivetrain.Proximity.enabled = True
+    elif args.lidar == "real":
+        # deter: no drivetrain, so the LiDAR only feeds the UI's live view. Don't fail the run.
+        try:
+            Lidar = LidarDriver(Lidar_pub, mode="real")
+        except Exception as e:                                # noqa: BLE001
+            print(f"[MAIN] !!! LiDAR not answering ({type(e).__name__}: {e}). "
+                  "Running without it: the LiDAR view stays empty.")
 
     PositionDriver = Accelerometer = None
     if p["sensors"]:

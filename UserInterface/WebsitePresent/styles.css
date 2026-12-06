@@ -119,6 +119,16 @@
   .db.big .dl { font-size:20px; }
   .db.big .dv { margin-top:12px; }
   .db.big .dv .v { font-size:46px; font-weight:700; letter-spacing:.06em; }
+  /* Status cards + live LiDAR view side by side (12-05) */
+  .status-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:5px; align-items:stretch; }
+  .status-cards { display:flex; flex-direction:column; justify-content:center; }
+  .lidar-card { display:flex; flex-direction:column; margin-bottom:5px; min-height:0; overflow:hidden; }
+  .lidar-card .dl { font-size:20px; }
+  .lidar-sub { font-size:12px; letter-spacing:.08em; color:var(--text-dim); margin-left:8px; text-transform:none; }
+  /* the wrapper takes the space; the canvas fills it absolutely, so redrawing at a new size
+     can't feed back into the layout */
+  .lidar-wrap { flex:1; position:relative; min-height:180px; }
+  #lidar-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:pointer; }
 
   .panel {
     background: var(--bg-panel);

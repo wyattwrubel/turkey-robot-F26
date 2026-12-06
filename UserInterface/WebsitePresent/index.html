@@ -125,6 +125,9 @@
         </div>
       </div>
 
+      <!-- Status cards (left) + live LiDAR view (right), 12-05 -->
+      <div class="status-split">
+      <div class="status-cards">
       <div class="drow">
         <div class="db full big">
           <div class="dl">Planner State</div>
@@ -144,6 +147,15 @@
           <div class="dl">Head Angle (commanded)</div>
           <div class="dv"><span class="v" id="head-angle">0°</span></div>
         </div>
+      </div>
+      </div>
+      <!-- Live LiDAR: dot = the sensor, faint wedge = its 270 deg field of view, filled shape =
+           the free space it sees out to the first return in each direction. Front is up. Click
+           to change the range shown. Drawn by drawLidar() in script.js from 'lidar' messages. -->
+      <div class="db lidar-card">
+        <div class="dl">LiDAR <span class="lidar-sub" id="lidar-sub">no data</span></div>
+        <div class="lidar-wrap"><canvas id="lidar-canvas" title="Click to change the range shown"></canvas></div>
+      </div>
       </div>
 
       <div class="drow present-hide">
