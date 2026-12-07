@@ -157,6 +157,8 @@ class PanelDiagnostics:
                 "backend":    meta.get("backend"),
                 "fps":        meta.get("fps"),
                 "confidence": [float(c) for c in meta.get("confidence", [])],
+                # per-turkey camera range for the Turkey Distance card (12-07)
+                "range_m":    [float(r) for r in meta.get("range_m", [])],
             }
         await broadcast_fn(msg)
 

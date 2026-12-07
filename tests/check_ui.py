@@ -462,6 +462,14 @@ def check_lidar_view():
     check("Turkey Distance card under Head Angle, filled from vision's per-turkey range_m",
           page.index('id="head-angle"') < page.index('id="turkey-dist"')
           and "meta?.range_m" in js and '"range_m": ranges' in vis)
+    # end to end through the UI server (the 12-07 miss: Diagnostics dropped range_m on the way)
+    got.clear()
+    asyncio.run(d3.VisionObject_Receiver(
+        {"Id": "DynamicObjects", "Turkeys": [[1.0, 4.0, -0.05]], "Humans": [], "Ghosts": [],
+         "Meta": {"backend": "hailo", "fps": 28.0, "confidence": [0.38], "range_m": [4.2]}}, bc2))
+    vmsg = next((m for m in got if m.get("type") == "vision"), {})
+    check("Turkey Distance: the UI forwards range_m to the page with the turkey",
+          vmsg.get("meta", {}).get("range_m") == [4.2], str(vmsg.get("meta")))
 
     # ui-enable (12-07, his call): always full mode with v3 + LiDAR; --model is the only option,
     # and the typed "drive" confirmation stays (only an env var skips it, for scripted restarts).
