@@ -1,30 +1,23 @@
 #!/usr/bin/env bash
-# ui-enable: start the robot UI in deter mode and open it in your browser. Run on your laptop.
+# ui-enable: start the robot in FULL mode and open its UI in your browser. Run on your laptop.
+# (Full is the only mode in use since 2026-12-07, his call; deter/--full/--link/--lidar flags gone.)
 #
-#   ui-enable              deter mode (camera + detector + dog head/bark, no wheels), serving the
-#                          presentation page (UserInterface/WebsitePresent), the only UI in use
-#                          (the old operator page was retired 2026-12-03)
-#   ui-enable --link       print the link only, don't open a browser
-#   ui-enable --model v1   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
-#                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3 (YOLOv8s,
-#                          4 classes with bird; sets its class set too). No --model = v3 in full
-#                          mode, Vision's own default (v2) in deter. Combine freely: --full --model v2
-#   ui-enable --full       FULL mode: everything incl. the DRIVETRAIN (the wheels can move: speed
-#                          limit + wheel sliders, AUTO chase), the v3 model and the LiDAR. Asks you
-#                          to type "drive" first (--yes skips it), and refuses unless all four
-#                          RoboClaws and the LiDAR are on USB.
-#   LiDAR: deter turns the live LiDAR view on by itself when /dev/ttyLidar is plugged in (view
-#                          only, nothing to guard). Full turns it on too and arms the obstacle guard
-#                          on the wheels (config/lidar.py MEASURE values!); --no-lidar leaves it off.
+#   ui-enable              FULL mode: camera + v3 detector, dog head/bark, LiDAR (obstacle guard
+#                          armed: config/lidar.py MEASURE values!), and the DRIVETRAIN (the wheels
+#                          can move: speed limit + wheel sliders, AUTO chase). Serves the
+#                          presentation page (UserInterface/WebsitePresent). Asks you to type
+#                          "drive" first, and refuses unless all four RoboClaws and the LiDAR are
+#                          on USB.
+#   ui-enable --model v2   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
+#                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3
+#                          (YOLOv8s, 4 classes with bird; the default).
 #   ui-disable             stop it
+#   UI_ENABLE_ASSUME_YES=1 ui-enable   skips the "drive" prompt (for scripted restarts only)
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
-# `Main.py --profile deter` (or `full` with --full) on the Pi in the background (it keeps running after this exits),
+# `Main.py --profile full` on the Pi in the background (it keeps running after this exits),
 # waits for port 8000, then opens http://<robot>:8000. If Main.py is already running, it just
 # opens the page and says which mode is running.
-#
-# Deter mode never commands the wheels. It does move the dog's head servo and plays the bark
-# when it confirms a turkey, so flip the servo switch off if nobody should be near the head.
 # Log on the Pi: ~/ME450/ui-enable.log (overwritten each start).
 #
 # Which robot: $ROBOT_SSH if set, else the first of these that answers:
@@ -35,31 +28,20 @@ UI_PAGE="present"
 OPEN_BROWSER=1
 MODEL=""
 EXPECT_MODEL=0
-PROFILE="deter"
-ASSUME_YES=0
-WANT_LIDAR=0
+PROFILE="full"                       # the only mode (2026-12-07)
+ASSUME_YES="${UI_ENABLE_ASSUME_YES:-0}"
+WANT_LIDAR=1
 for arg in "$@"; do
   if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
-    --ops) echo "ui-enable: the operator page is retired; serving the presentation page." ;;
-    --present) ;;
-    --link) OPEN_BROWSER=0 ;;
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
-    --full) PROFILE="full" ;;
-    --yes) ASSUME_YES=1 ;;
-    --lidar) WANT_LIDAR=1 ;;
-    --no-lidar) WANT_LIDAR=-1 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
-    *) echo "ui-enable: unknown option '$arg' (try --help)" >&2; exit 2 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3)" >&2; exit 2 ;;
   esac
 done
 [ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2 or v3" >&2; exit 2; }
-# Full mode's defaults (his call, 2026-12-07): the v3 model and the LiDAR, unless told otherwise.
-if [ "$PROFILE" = "full" ]; then
-  [ -z "$MODEL" ] && MODEL="v3"
-  [ "$WANT_LIDAR" = 0 ] && WANT_LIDAR=1
-fi
+[ -z "$MODEL" ] && MODEL="v3"
 case "$MODEL" in
   "") MODEL_ENV="" ;;
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
@@ -132,9 +114,9 @@ case "$OUT" in
     echo "ui-enable: model file not on the Pi: ${OUT#NOMODEL }" >&2
     exit 1 ;;
   NOLIDAR*)
-    echo "ui-enable: the LiDAR is wanted (--lidar, or full mode), but /dev/ttyLidar isn't on the Pi" >&2
+    echo "ui-enable: /dev/ttyLidar isn't on the Pi" >&2
     echo "  (LiDAR USB unplugged, or no 12 V: master switch / fuse / regulator). Not started." >&2
-    echo "  To run full mode without it: ui-enable --full --no-lidar" >&2
+    echo "  Full mode arms the obstacle guard on the LiDAR, so it won't start without it." >&2
     exit 1 ;;
   NOMOTORS*)
     echo "ui-enable: full mode needs all four RoboClaws on USB; found ${OUT#NOMOTORS } of 4." >&2

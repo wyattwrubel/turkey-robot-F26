@@ -486,11 +486,12 @@ class VisionObject:
         confirmed = self._confirmer.confirmed_tracks()
 
         cam = self._camera_model
-        turkey_local, confidence, overlay = [], [], []
+        turkey_local, confidence, ranges, overlay = [], [], [], []
         for tr in confirmed:
-            x_cam, y_cam, bearing, _ = cam.locate(tr.box)
+            x_cam, y_cam, bearing, range_m = cam.locate(tr.box)
             turkey_local.append([x_cam, y_cam, bearing])
             confidence.append(round(tr.conf, 3))
+            ranges.append(round(float(range_m), 2))   # UI "Turkey Distance" card (12-07)
             overlay.append({"class_name": "turkey", "confidence": tr.conf, "bbox": list(tr.box)})
         human_local = []
         for d in humans:
@@ -520,6 +521,8 @@ class VisionObject:
                 "t_capture": t_capture,
                 "fps": self.stats["fps"],
                 "confidence": confidence,
+                # camera-only range per confirmed turkey: box height vs TURKEY_HEIGHT_M (Geometry)
+                "range_m": ranges,
                 "range_source": ["camera"] * len(turkey_local),
                 "backend": self.Backend,
             },

@@ -193,8 +193,9 @@ class PanelDiagnostics:
         await broadcast_fn({
             "type":    "lidar",
             "front":   data.get("Front_m"),
-            "nearest": data.get("Nearest_m"),
-            "bearing": data.get("Bearing_deg"),
+            # straight from the sensor since 12-07 (his call); robot-frame value if a sim lacks it
+            "nearest": data.get("NearestRaw_m", data.get("Nearest_m")),
+            "bearing": data.get("NearestRawBearing_deg", data.get("Bearing_deg")),
             "points":  data.get("Points"),
             "mode":    data.get("Mode"),
             "scan":    data.get("Scan"),

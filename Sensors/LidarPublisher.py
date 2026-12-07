@@ -3,7 +3,11 @@ LiDAR module for Main.py (--lidar real | sim). Publishes one summary per scan, R
 second, on the "Lidar" publisher:
 
     {"Id": "Lidar", "Mode": "real" | "sim", "Front_m": float | None, "Nearest_m": float | None,
-     "Bearing_deg": float | None, "Points": int, "t": time.monotonic()}
+     "Bearing_deg": float | None, "NearestRaw_m": float | None,
+     "NearestRawBearing_deg": float | None, "Points": int, "Scan": {...}, "t": time.monotonic()}
+
+Nearest_m / Bearing_deg are robot-frame (from the robot centre, body filtered); NearestRaw_* are
+straight from the sensor (raw_nearest), which is what the UI shows since 12-07.
 
 Front_m None (JSON-safe stand-in for inf) means the corridor ahead is clear. A missed or bad scan
 publishes nothing, so a subscriber that stops hearing from it can treat the LiDAR as stale.
@@ -82,6 +86,24 @@ def scan_bins(ranges_mm, angles_rad):
     return {"start_deg": SCAN_START_DEG, "step_deg": SCAN_STEP_DEG, "r_cm": cm.astype(int).tolist()}
 
 
+def raw_nearest(ranges_mm, angles_rad):
+    """
+    The UI's "nearest" (12-07, his call): straight-line distance from the sensor itself to its
+    closest valid return, and that return's bearing (sensor frame, + = left), with no robot-frame
+    math: no mount offset, no body box. Only the Hokuyo's own limits apply (under MIN_RANGE_M or
+    an error code is dropped). The guard keeps using Front_m in the robot frame. Note: a part of
+    the robot inside the sensor's view would show up here. (None, None) if nothing valid.
+    """
+    r = np.asarray(ranges_mm, dtype=np.float64) / 1000.0
+    a = np.asarray(angles_rad, dtype=np.float64)
+    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
+    if not ok.any():
+        return None, None
+    i = int(np.argmin(np.where(ok, r, np.inf)))
+    deg = math.degrees(a[i]) * (-1 if cfg.UPSIDE_DOWN else 1)
+    return round(float(r[i]), 3), round(deg, 1)
+
+
 def dropout_verdict(stamp_before, mono_before, stamp_after, mono_after,
                     wrap=1 << 24, slack=None):
     """
@@ -137,9 +159,11 @@ class LidarDriver:
             self.angles = np.asarray(self.hok.angles(len(ranges)))
         x, y = lp.to_points(ranges, self.angles)
         s = lp.summarize(x, y)
+        raw_m, raw_deg = raw_nearest(ranges, self.angles)
         return {"Id": "Lidar", "Mode": self.mode, "Front_m": _finite(s["front_m"]),
                 "Nearest_m": _finite(s["nearest_m"]),
                 "Bearing_deg": None if s["bearing_deg"] is None else round(s["bearing_deg"], 1),
+                "NearestRaw_m": raw_m, "NearestRawBearing_deg": raw_deg,
                 "Points": s["n"], "Scan": scan_bins(ranges, self.angles), "t": time.monotonic()}
 
     # ── Dropouts: never take Main.py down (12-07) ─────────────────────────────────────────────

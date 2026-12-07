@@ -275,6 +275,18 @@ except SystemExit:
     ok = True
 check("deter refuses --lidar sim (no drivetrain pose to simulate from)", ok)
 
+# 7b. The UI's "nearest" is straight from the sensor (12-07): a hand 0.12 m in front reads 0.12
+hand = np.full(len(ang), 5000.0)
+hand[np.abs(np.degrees(ang)) < 0.3] = 120.0                 # 0.12 m straight ahead of the sensor
+hand[np.abs(np.degrees(ang) - 60.0) < 0.3] = 50.0          # under the 0.10 m minimum: dropped
+rm, rdeg = LPUB.raw_nearest(hand, ang)
+s_hand = lp.summarize(*lp.to_points(hand, ang))
+check("raw nearest: 0.12 m from the LiDAR at 0 deg, no mount offset or body box",
+      rm == 0.12 and abs(rdeg) < 0.5, f"{rm} m at {rdeg} deg")
+check("raw nearest: the robot-frame value still drops the hand (body box) for the guard",
+      s_hand["nearest_m"] > 0.4, f"{s_hand['nearest_m']:.2f}")
+check("raw nearest: nothing valid = (None, None)", LPUB.raw_nearest([0] * 10, ang[:10]) == (None, None))
+
 # 8. Dropouts (12-07): the Hokuyo fell off USB 6 times in 4 min and its error killed Main.py.
 import tempfile  # noqa: E402
 check("sensor clock: GD timestamp line decodes (24-bit ms)",

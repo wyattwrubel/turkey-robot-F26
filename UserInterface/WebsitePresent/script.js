@@ -306,9 +306,16 @@ function applyTurkeyAngle(turkeys, meta) {
     for (let k = 1; k < turkeys.length; k++) if ((conf[k] ?? 0) > (conf[i] ?? 0)) i = k
     const deg = Math.round(turkeys[i][2] * 180 / Math.PI)
     el.textContent = `${deg > 0 ? '+' : ''}${deg}°`
+    // Turkey Distance (12-07): the camera's range for the same turkey (box height vs an assumed
+    // 0.75 m bird, Vision/Geometry.py), so a short decoy reads farther than it is.
+    const r = (meta?.range_m ?? [])[i]
+    const dl = document.getElementById('turkey-dist')
+    if (dl) dl.textContent = r == null ? '—' : `${r.toFixed(1)} m`
     _lastTurkeyMs = Date.now()
   } else if (Date.now() - _lastTurkeyMs > 1000) {
     el.textContent = '—'
+    const dl = document.getElementById('turkey-dist')
+    if (dl) dl.textContent = '—'
   }
 }
 
@@ -330,7 +337,8 @@ function applyGeofence(m) {
 let lidarDetail = ''
 function applyLidar(m) {
   const f = m.front == null ? 'path clear' : `${m.front.toFixed(2)} m ahead`
-  const n = m.nearest == null ? '' : ` · nearest ${m.nearest.toFixed(2)} m at ${m.bearing}°`
+  // nearest = straight from the LiDAR to its closest return (12-07), not from the robot centre
+  const n = m.nearest == null ? '' : ` · nearest ${m.nearest.toFixed(2)} m from the LiDAR at ${m.bearing}°`
   lidarDetail = f + n
   if (m.scan) { _lidarScan = m.scan; _lidarMs = Date.now(); _lidarMode = m.mode || '' }
   _lidarNearest = m.nearest

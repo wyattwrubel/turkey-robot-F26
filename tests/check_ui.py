@@ -451,13 +451,30 @@ def check_lidar_view():
     check("presentation page: the LiDAR view draws no return dots (12-07)",
           "fillRect" not in body and "#00d4ff" not in body)
 
-    # ui-enable --full defaults (12-07): v3 + LiDAR, each with a way out.
+    # 12-07: "nearest" on the page is the raw sensor distance; Turkey Distance card from vision.
+    got.clear()
+    d3 = PanelDiagnostics(Robot())
+    asyncio.run(d3.Lidar_Receiver({"Id": "Lidar", "Mode": "real", "Nearest_m": 0.47, "Bearing_deg": 1.0,
+                                   "NearestRaw_m": 0.12, "NearestRawBearing_deg": 0.0, "Scan": scan}, bc2))
+    check("LiDAR readout: the page gets the raw distance from the sensor, not the robot-centre one",
+          got and got[-1]["nearest"] == 0.12 and got[-1]["bearing"] == 0.0, str(got[-1] if got else None))
+    vis = (REPO / "Vision" / "Vision.py").read_text()
+    check("Turkey Distance card under Head Angle, filled from vision's per-turkey range_m",
+          page.index('id="head-angle"') < page.index('id="turkey-dist"')
+          and "meta?.range_m" in js and '"range_m": ranges' in vis)
+
+    # ui-enable (12-07, his call): always full mode with v3 + LiDAR; --model is the only option,
+    # and the typed "drive" confirmation stays (only an env var skips it, for scripted restarts).
     sh = (REPO / "tools" / "ui-enable.sh").read_text()
-    full = sh[sh.index('if [ "$PROFILE" = "full" ]; then\n  [ -z "$MODEL" ]'):]
-    full = full[:full.index("fi\n")]
-    check("ui-enable --full: v3 unless --model given, LiDAR unless --no-lidar",
-          '[ -z "$MODEL" ] && MODEL="v3"' in full and '[ "$WANT_LIDAR" = 0 ] && WANT_LIDAR=1' in full
-          and "--no-lidar) WANT_LIDAR=-1" in sh)
+    opts = sh[sh.index('for arg in "$@"; do'):sh.index("done\n", sh.index('for arg in "$@"; do'))]
+    check("ui-enable: always full, v3 by default, LiDAR always on",
+          'PROFILE="full"' in sh and 'PROFILE="deter"' not in sh and '[ -z "$MODEL" ] && MODEL="v3"' in sh
+          and "WANT_LIDAR=1\n" in sh)
+    check("ui-enable: --model (and --help) are the only options",
+          all(f not in opts for f in ("--full", "--link", "--lidar", "--no-lidar", "--yes", "--ops"))
+          and "--model)" in opts)
+    check("ui-enable: still asks for a typed 'drive' unless UI_ENABLE_ASSUME_YES=1",
+          'Type "drive"' in sh and 'ASSUME_YES="${UI_ENABLE_ASSUME_YES:-0}"' in sh)
 
 
 def check_camera_keepalive():

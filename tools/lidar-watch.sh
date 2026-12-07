@@ -14,7 +14,7 @@
 #                     -> the USB cable, its plugs, the extension
 #             [POWER] the clock started over: the sensor rebooted, it lost its 12 V
 #                     -> the regulator, the XT30, the bus-bar runs, the fuse lead
-# LIDAR lines only appear while Main.py runs with the LiDAR (ui-enable --full, or deter).
+# LIDAR lines only appear while Main.py runs (ui-enable, which always starts the LiDAR).
 # Wiggle test: run this, then wiggle one connection at a time and watch which one makes it drop.
 #
 # Which robot: $ROBOT_SSH if set, else the first of: turkeybot, turkeybot-wifi,
