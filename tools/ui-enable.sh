@@ -21,7 +21,10 @@
 # Log on the Pi: ~/ME450/ui-enable.log (overwritten each start).
 #
 # Which robot: $ROBOT_SSH if set, else the first of these that answers:
-#   turkeybot, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
+#   turkeybot, turkeybot-ap, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2,
+#   turkeysquad@10.42.0.1, turkeysquad@ME450TurkeySquad.local
+# Wireless (the Expo): join the robot's own Wi-Fi "TurkeySquad" (ask Wyatt for the password);
+#   the Pi is 10.42.0.1 there, and the UI is http://10.42.0.1:8000.
 set -u
 
 UI_PAGE="present"
@@ -59,7 +62,7 @@ if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then
 fi
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
-CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
+CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-ap turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@10.42.0.1 turkeysquad@ME450TurkeySquad.local)
 
 TARGET=""
 for c in "${CANDIDATES[@]}"; do

@@ -6,7 +6,7 @@
 set -u
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
-CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
+CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-ap turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@10.42.0.1 turkeysquad@ME450TurkeySquad.local)
 
 TARGET=""
 for c in "${CANDIDATES[@]}"; do

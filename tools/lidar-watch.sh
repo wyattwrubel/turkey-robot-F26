@@ -17,12 +17,13 @@
 # LIDAR lines only appear while Main.py runs (ui-enable, which always starts the LiDAR).
 # Wiggle test: run this, then wiggle one connection at a time and watch which one makes it drop.
 #
-# Which robot: $ROBOT_SSH if set, else the first of: turkeybot, turkeybot-wifi,
-# turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
+# Which robot: $ROBOT_SSH if set, else the first of: turkeybot, turkeybot-ap (the robot's own
+# "TurkeySquad" Wi-Fi), turkeybot-wifi, turkeysquad@192.168.10.2, turkeysquad@10.42.0.1,
+# turkeysquad@ME450TurkeySquad.local
 set -u
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
-CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
+CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-ap turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@10.42.0.1 turkeysquad@ME450TurkeySquad.local)
 
 MODE="live"
 case "${1:-}" in

@@ -9,12 +9,13 @@
 # negative = discharging), 0x28 minutes to empty, 0x2A minutes to full, 0x10 charger (VBUS) mV,
 # 0x30-0x36 cell 1-4 mV.
 #
-# Which robot: $ROBOT_SSH if set, else the first of: turkeybot, turkeybot-wifi,
-# turkeysquad@192.168.10.2, turkeysquad@ME450TurkeySquad.local
+# Which robot: $ROBOT_SSH if set, else the first of: turkeybot, turkeybot-ap (the robot's own
+# "TurkeySquad" Wi-Fi), turkeybot-wifi, turkeysquad@192.168.10.2, turkeysquad@10.42.0.1,
+# turkeysquad@ME450TurkeySquad.local
 set -u
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
-CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@ME450TurkeySquad.local)
+CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-ap turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@10.42.0.1 turkeysquad@ME450TurkeySquad.local)
 
 TARGET=""
 for c in "${CANDIDATES[@]}"; do
