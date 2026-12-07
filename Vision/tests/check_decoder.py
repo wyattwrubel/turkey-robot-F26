@@ -83,7 +83,7 @@ check("merge keeps both scores", any(d.name == "turkey" and d.scores.get("bird")
 check("v3 class set auto from HEF name", config.class_set_for("/x/f26_turkey_v3.hef") == "v3"
       and config.class_set_for("/x/f26_turkey_v2.hef") == "w26")
 cs = config.CLASS_SETS["v3"]
-check("v3: bird id 3, turkey 0.25", cs["bird"] == {3} and cs["conf"]["turkey"] == 0.25)
+check("v3: bird id 3, turkey 0.15", cs["bird"] == {3} and cs["conf"]["turkey"] == 0.15)
 check("bird threshold exists", "bird" in config.CONF_THRESH)
 
 # 5. real HEF outputs (8-bit emulation) vs the compile gate's reference decoder
