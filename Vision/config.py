@@ -31,6 +31,12 @@ JPEG_QUALITY  = 80                                # UI stream only; frames are n
 # 102 deg and never measured it. Override with VISION_HFOV_DEG.
 HFOV_DEG = _env("HFOV_DEG", 66.2, float)
 
+# How far the camera is turned from the robot's straight-ahead, deg, + = aimed LEFT (12-07: a
+# teammate mounted it turned a little). Added to every bearing, so turkey/person bearings and the
+# head's aim are relative to the robot, not the lens. Measure it with bench/bearing_doe.py
+# --frame robot (its analyze step prints the value to set). Override with VISION_CAMERA_YAW_DEG.
+CAMERA_YAW_DEG = _env("CAMERA_YAW_DEG", 0.0, float)
+
 # Checkerboard calibration (fx, fy, cx, cy, dist) written by bench/camera_char.py.
 # If the file doesn't exist, geometry falls back to a pinhole model from HFOV_DEG.
 CALIB_DIR  = Path(__file__).resolve().parent / "calib"

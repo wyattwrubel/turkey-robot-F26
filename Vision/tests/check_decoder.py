@@ -109,6 +109,17 @@ check("person veto leaves a turkey away from people alone", len(cf.tracks) == 1)
 check("v3: person 0.50 (12-07), w26 models keep CONF_THRESH's 0.80",
       cs["conf"].get("person") == 0.50 and "conf" not in config.CLASS_SETS["w26"])
 
+import math  # noqa: E402
+from Vision.Geometry import CameraModel  # noqa: E402
+_cm0 = CameraModel(640, 480, hfov_deg=66.2, calib_path="/nonexistent", yaw_deg=0.0)
+_cm3 = CameraModel(640, 480, hfov_deg=66.2, calib_path="/nonexistent", yaw_deg=3.0)
+check("camera yaw: 0 by default; image centre = 0 deg; a camera aimed 3 deg left adds +3 deg",
+      config.CAMERA_YAW_DEG == 0.0 and abs(_cm0.bearing(320)) < 1e-12
+      and abs(math.degrees(_cm3.bearing(320)) - 3.0) < 1e-9
+      and abs(math.degrees(_cm3.bearing(100) - _cm0.bearing(100)) - 3.0) < 1e-9)
+check("camera yaw: locate() puts the turkey's side offset in the robot frame",
+      _cm3.locate((300, 200, 340, 280))[2] > _cm0.locate((300, 200, 340, 280))[2])
+
 # 5. real HEF outputs (8-bit emulation) vs the compile gate's reference decoder
 if len(sys.argv) > 1:
     z = np.load(sys.argv[1])

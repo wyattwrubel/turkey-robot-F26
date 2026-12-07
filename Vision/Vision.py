@@ -468,7 +468,7 @@ class VisionObject:
             print(f"[Vision] !!! our model {vcfg.HEF_OURS.name} isn't in {vcfg.MODEL_DIR}; "
                   f"running W26's {vcfg.HEF_W26.name} instead")
         print(f"[Vision] In-process detector: backend={self.Backend}, model={model}, "
-              f"bearing from {self._camera_model.source}, "
+              f"bearing from {self._camera_model.source}, camera yaw {vcfg.CAMERA_YAW_DEG:+.1f} deg, "
               f"confirm {self._confirmer.k}-of-{self._confirmer.n}")
 
     async def _detect_and_publish(self, frame, loop):

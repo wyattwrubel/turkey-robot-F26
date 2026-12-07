@@ -1,7 +1,8 @@
 """
 Vision/Geometry.py: pixel box -> bearing and camera-frame position (contract C2).
 
-Bearing sign: + = LEFT of the optical axis (counterclockwise), radians. This is
+Bearing sign: + = LEFT (counterclockwise), radians, measured from the robot's straight-ahead:
+the optical axis plus config.CAMERA_YAW_DEG (0 = the camera points straight ahead). This is
 what the planner already receives: W26's laptop code negated its + = right
 degrees (coordinate_output.py: theta = radians(-angle_deg)).
 
@@ -28,7 +29,8 @@ from Vision import config
 
 
 class CameraModel:
-    def __init__(self, width=None, height=None, hfov_deg=None, calib_path=None):
+    def __init__(self, width=None, height=None, hfov_deg=None, calib_path=None, yaw_deg=None):
+        self.yaw = math.radians(config.CAMERA_YAW_DEG if yaw_deg is None else yaw_deg)
         self.w = width or config.CAMERA_WIDTH
         self.h = height or config.CAMERA_HEIGHT
         path = calib_path or config.CALIB_PATH
@@ -54,10 +56,11 @@ class CameraModel:
         return float(p[0, 0, 0]), float(p[0, 0, 1])
 
     def bearing(self, u, v=None):
-        """Bearing in radians of image column u (+ = left)."""
+        """Bearing in radians of image column u (+ = left), relative to the ROBOT's straight-ahead:
+        the lens bearing plus config.CAMERA_YAW_DEG (how far the camera is turned, 12-07)."""
         v = self.cy if v is None else v
         u, _ = self._undistort(u, v)
-        return math.atan2(self.cx - u, self.fx)
+        return math.atan2(self.cx - u, self.fx) + self.yaw
 
     def range_from_height(self, box_h_px, height_m=None):
         h = height_m or config.TURKEY_HEIGHT_M
