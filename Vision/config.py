@@ -92,9 +92,11 @@ CLASS_SETS = {
     # test sets people with a turkey box stay at 0.7% while 16 px turkeys found go 0.72 -> 0.81, and
     # the Pi's chip scores above the emulation. Bird stays 0.25 and is not a trigger: making bird a
     # trigger raises people-triggered photos to 5 to 9% (CV/greatlakes/RUNLOG.md 12-06).
+    # Person 0.70 on v3 (Wyatt's call 12-07; was W26's 0.80): people the robot avoids are the
+    # ones it reports, and he saw his own box only above ~0.8. Not yet measured on v3.
     "v3":   {"names": {0: "turkey", 1: "person", 2: "vehicle", 3: "bird"},
              "turkey": {0}, "person": {1}, "bird": {3},
-             "conf": {"turkey": 0.15, "bird": 0.25}},
+             "conf": {"turkey": 0.15, "bird": 0.25, "person": 0.70}},
 }
 
 

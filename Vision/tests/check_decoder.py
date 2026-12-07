@@ -85,6 +85,8 @@ check("v3 class set auto from HEF name", config.class_set_for("/x/f26_turkey_v3.
 cs = config.CLASS_SETS["v3"]
 check("v3: bird id 3, turkey 0.15", cs["bird"] == {3} and cs["conf"]["turkey"] == 0.15)
 check("bird threshold exists", "bird" in config.CONF_THRESH)
+check("v3: person 0.70 (12-07), w26 models keep CONF_THRESH's 0.80",
+      cs["conf"].get("person") == 0.70 and "conf" not in config.CLASS_SETS["w26"])
 
 # 5. real HEF outputs (8-bit emulation) vs the compile gate's reference decoder
 if len(sys.argv) > 1:
