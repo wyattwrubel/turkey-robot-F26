@@ -67,7 +67,7 @@ SCAN_START_DEG, SCAN_STEP_DEG, SCAN_BINS = -135, 1, 271    # the UI's live view 
 def scan_bins(ranges_mm, angles_rad):
     """The scan for the UI's live LiDAR view: the nearest valid return in each 1 degree bin from
     -135 (right) to +135 (left), sensor frame, 0 = straight ahead, in cm; 0 = no return there.
-    271 small ints instead of 1,081 floats, so the page can redraw it 5 times a second."""
+    271 small ints instead of 1,081 floats, so the page can redraw it up to 30 times a second."""
     r = np.asarray(ranges_mm, dtype=np.float64) / 1000.0
     deg = np.degrees(np.asarray(angles_rad, dtype=np.float64))
     ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)

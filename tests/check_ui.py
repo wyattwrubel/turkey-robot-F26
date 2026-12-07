@@ -426,6 +426,39 @@ def check_lidar_view():
           'id="lidar-canvas"' in page and 'class="status-split"' in page and "function drawLidar()" in js
           and "_initLidarView()" in js and "LIDAR_STALE_MS" in js)
 
+    # 12-07 (his asks): the page gets scans at up to 30 Hz, and draws no return dots.
+    import time as _t
+    d2, got = PanelDiagnostics(Robot()), []
+
+    async def bc2(m):
+        got.append(m)
+    msg = {"Id": "Lidar", "Mode": "real", "Nearest_m": 1.0, "Scan": scan}
+    real_mono = _t.monotonic
+    clock = [1000.0]
+    _t.monotonic = lambda: clock[0]
+    try:
+        for dt in (0.0, 0.034, 0.010, 0.024):          # 30 Hz scans pass, a 10 ms repeat doesn't
+            clock[0] += dt
+            asyncio.run(d2.Lidar_Receiver(msg, bc2))
+    finally:
+        _t.monotonic = real_mono
+    check("LiDAR view: forwarded at up to 30 Hz (33 ms apart passes, 10 ms apart is dropped)",
+          len(got) == 3 and PanelDiagnostics.LIDAR_UI_HZ >= 30, f"{len(got)} forwarded")
+    from config import lidar as lcfg
+    check("LiDAR: the publisher runs at >= 30 Hz so the view can (sensor max 40)",
+          30 <= lcfg.RATE_HZ <= 40, str(lcfg.RATE_HZ))
+    body = js[js.index("function drawLidar()"):js.index("function _initLidarView()")]
+    check("presentation page: the LiDAR view draws no return dots (12-07)",
+          "fillRect" not in body and "#00d4ff" not in body)
+
+    # ui-enable --full defaults (12-07): v3 + LiDAR, each with a way out.
+    sh = (REPO / "tools" / "ui-enable.sh").read_text()
+    full = sh[sh.index('if [ "$PROFILE" = "full" ]; then\n  [ -z "$MODEL" ]'):]
+    full = full[:full.index("fi\n")]
+    check("ui-enable --full: v3 unless --model given, LiDAR unless --no-lidar",
+          '[ -z "$MODEL" ] && MODEL="v3"' in full and '[ "$WANT_LIDAR" = 0 ] && WANT_LIDAR=1' in full
+          and "--no-lidar) WANT_LIDAR=-1" in sh)
+
 
 def check_camera_keepalive():
     from Camera import PanelCamera

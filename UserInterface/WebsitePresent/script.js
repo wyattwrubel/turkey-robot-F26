@@ -340,8 +340,8 @@ function applyLidar(m) {
 // ── Live LiDAR view (12-05) ───────────────────────────────────
 // Top-down, front = up, the dot = the sensor. Faint wedge = the Hokuyo's 270 deg field of view
 // (the 90 deg behind it is blind). Filled shape = free space out to the first return in each
-// 1 deg direction; bright dots = the returns themselves. Directions with no return inside the
-// view are drawn out to the edge. Scan angles: 0 = straight ahead, + = left (Sensors/
+// 1 deg direction (the bright return dots were removed 12-07, his call). Directions with no
+// return inside the view are drawn out to the edge. Redrawn on every scan, up to 30 a second. Scan angles: 0 = straight ahead, + = left (Sensors/
 // LidarPublisher.scan_bins). Click the box to change the range shown.
 const LIDAR_RANGES_M = [2, 5, 10, 30]
 const LIDAR_STALE_MS = 1500
@@ -392,12 +392,6 @@ function drawLidar() {
     }
     g.closePath()
     g.fillStyle = 'rgba(0,212,255,0.22)'; g.fill()
-    g.fillStyle = '#00d4ff'
-    for (let i = 0; i < rc.length; i++) {
-      if (rc[i] <= 0 || rc[i] / 100 > viewM) continue
-      const [x, y] = toXY(s.start_deg + i * s.step_deg, rc[i] / 100)
-      g.fillRect(x - 1, y - 1, 2, 2)
-    }
   }
 
   // the sensor

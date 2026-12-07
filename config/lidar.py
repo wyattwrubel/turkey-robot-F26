@@ -17,7 +17,8 @@ def _env(name, default, cast=float):
 
 # ── Device ───────────────────────────────────────────────────────────────────
 DEVICE   = _env("DEVICE", "/dev/ttyLidar", str)   # udev rule in system/udev/99-usb-serial.rules
-RATE_HZ  = _env("RATE_HZ", 10.0)                  # scans used per second (the sensor does 40)
+RATE_HZ  = _env("RATE_HZ", 30.0)                  # scans used per second (the sensor does 40;
+                                                  # 10 until 12-07, raised for a 30 fps UI view)
 
 # ── Sensor (UTM-30LX spec; PP at startup overrides these if it answers) ──────
 STEP_MIN   = 0        # first step (-135 deg)
