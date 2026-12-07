@@ -11,6 +11,9 @@ publishes nothing, so a subscriber that stops hearing from it can treat the LiDA
 real: the Hokuyo on cfg.DEVICE. Opening it or turning the laser on fails loudly at startup, so
       `--lidar real` never runs silently without its sensor. Scans are read in a worker thread so
       the serial wait never blocks the asyncio loop (which also feeds the RoboClaws' timeout).
+      A dropout after startup (12-07) closes the port, publishes nothing (the guard goes stale:
+      no forward motion), reopens every REOPEN_S, and logs LOST/BACK lines with a power-vs-USB
+      verdict to cfg.EVENTS_LOG (watch it with tools/lidar-watch.sh).
 sim:  FakeLidar ray-casts the robot's pose against round obstacles (cfg.SIM_OBSTACLES).
 """
 
@@ -79,8 +82,27 @@ def scan_bins(ranges_mm, angles_rad):
     return {"start_deg": SCAN_START_DEG, "step_deg": SCAN_STEP_DEG, "r_cm": cm.astype(int).tolist()}
 
 
+def dropout_verdict(stamp_before, mono_before, stamp_after, mono_after,
+                    wrap=1 << 24, slack=None):
+    """
+    Was a dropout the USB link or the sensor's power? The Hokuyo's clock (ms since power-up) keeps
+    running through a USB drop and starts over when it loses power. Compare where it is after the
+    reconnect with where it would be had it kept running. Returns (verdict, detail).
+    """
+    slack = cfg.STAMP_SLACK_MS if slack is None else slack
+    if stamp_before is None or stamp_after is None:
+        return "unknown", "no sensor clock reading on one side of the gap"
+    expected = (stamp_before + (mono_after - mono_before) * 1000.0) % wrap
+    off = (stamp_after - expected + wrap / 2) % wrap - wrap / 2     # signed, wrap-safe
+    detail = f"sensor clock {stamp_after} ms, expected ~{expected:.0f} ({off:+.0f} ms)"
+    if abs(off) <= slack:
+        return "usb", detail + ": it kept running, so the USB link dropped (cable, plug, extension)"
+    return "power", detail + ": it restarted, so it lost power (12 V feed: regulator, XT30, bus bars)"
+
+
 class LidarDriver:
-    def __init__(self, publisher, mode="real", obstacles=None, hokuyo=None):
+    def __init__(self, publisher, mode="real", obstacles=None, hokuyo=None, opener=None,
+                 events_path=None):
         if mode not in ("real", "sim"):
             raise ValueError(f"LiDAR mode must be real or sim, got {mode!r}")
         self.publisher = publisher
@@ -89,9 +111,15 @@ class LidarDriver:
         self.pose = None
         self.last = None              # last published summary
         self._errors = 0
+        self.events_path = cfg.EVENTS_LOG if events_path is None else events_path
+        self.dropouts = 0             # since start
+        self._lost = None             # while down: {"mono", "wall", "stamp", "stamp_mono", "why", "tries"}
+        self._last_try = 0.0
+        self._stamp_mono = None       # monotonic time of the last good scan's sensor clock
         if mode == "real":
             from Sensors.Hokuyo import Hokuyo
-            self.hok = hokuyo or Hokuyo()
+            self._open = opener or (lambda: Hokuyo())
+            self.hok = hokuyo or self._open()
             info = self.hok.start()
             print(f"[LIDAR] Hokuyo on {cfg.DEVICE}: {info.get('PROD', '?')} "
                   f"serial {info.get('SERI', '?')}, steps {self.hok.step_min}-{self.hok.step_max}")
@@ -114,10 +142,73 @@ class LidarDriver:
                 "Bearing_deg": None if s["bearing_deg"] is None else round(s["bearing_deg"], 1),
                 "Points": s["n"], "Scan": scan_bins(ranges, self.angles), "t": time.monotonic()}
 
+    # ── Dropouts: never take Main.py down (12-07) ─────────────────────────────────────────────
+    def _event(self, text):
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}"
+        print(f"[LIDAR] {text}", flush=True)
+        try:
+            with open(self.events_path, "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+    def _drop(self, err):
+        """The port failed (unplugged, reset, power): close it, publish nothing (the guard goes
+        stale and blocks forward motion), and let read_once reopen it."""
+        self.dropouts += 1
+        self._lost = {"mono": time.monotonic(), "stamp": getattr(self.hok, "last_stamp_ms", None),
+                      "stamp_mono": self._stamp_mono, "why": f"{type(err).__name__}: {err}",
+                      "tries": 0}
+        try:
+            self.hok.stop()
+        except Exception:      # noqa: BLE001 -- the port is already gone
+            pass
+        self.hok = None
+        self._event(f"LOST  #{self.dropouts}  {self._lost['why']}  (wheels: no forward motion until back)")
+
+    async def _reopen(self):
+        now = time.monotonic()
+        if now - self._last_try < cfg.REOPEN_S:
+            return None
+        self._last_try = now
+        self._lost["tries"] += 1
+        hok = None
+        try:
+            hok = await asyncio.to_thread(self._open)
+            await asyncio.to_thread(hok.start)
+            ranges = await asyncio.to_thread(hok.read_scan)
+        except Exception:      # noqa: BLE001 -- not back yet (no /dev/ttyLidar, still booting)
+            if hok is not None:
+                hok.stop()     # swallows its own errors
+            return None
+        self.hok, self.angles = hok, None
+        lost, back = self._lost, time.monotonic()
+        verdict, detail = dropout_verdict(lost["stamp"], lost["stamp_mono"],
+                                          getattr(hok, "last_stamp_ms", None), back)
+        self._event(f"BACK  #{self.dropouts}  down {back - lost['mono']:.1f} s, {lost['tries']} tries  "
+                    f"[{verdict.upper()}] {detail}")
+        self._lost = None
+        if ranges is not None:
+            self._stamp_mono = back
+        return ranges
+
     async def read_once(self):
         """One scan -> summary, or None if the scan failed (nothing is published then)."""
         if self.mode == "real":
-            ranges = await asyncio.to_thread(self.hok.read_scan)
+            if self.hok is None:
+                ranges = await self._reopen()
+                if ranges is None:
+                    return None
+            else:
+                try:
+                    ranges = await asyncio.to_thread(self.hok.read_scan)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:      # noqa: BLE001 -- SerialException, OSError, ...
+                    self._drop(e)
+                    return None
+                if ranges is not None:
+                    self._stamp_mono = time.monotonic()
         else:
             if self.pose is None:
                 return None
@@ -141,5 +232,5 @@ class LidarDriver:
 
     def stop(self):
         self.running = False
-        if self.mode == "real":
+        if self.mode == "real" and self.hok is not None:
             self.hok.stop()

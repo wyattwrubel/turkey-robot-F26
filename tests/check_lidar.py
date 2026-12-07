@@ -59,11 +59,17 @@ def with_sum(body):
     return body + H.checksum(body)
 
 
+def enc4(v):
+    return "".join(chr(((v >> s) & 0x3F) + 0x30) for s in (18, 12, 6, 0))
+
+
 class FakeUTM:
-    def __init__(self, ranges, bm_status="00", corrupt=False):
+    def __init__(self, ranges, bm_status="00", corrupt=False, stamp=0):
         self.ranges = list(ranges)
         self.bm_status = bm_status
         self.corrupt = corrupt
+        self.stamp = stamp            # the sensor's clock, ms since power-up
+        self.dead = False             # True = it fell off USB: every read raises, like pyserial
         self.buf = b""
 
     def reset_input_buffer(self):
@@ -73,6 +79,8 @@ class FakeUTM:
         pass
 
     def readline(self):
+        if self.dead:
+            raise OSError("device reports readiness to read but returned no data")
         i = self.buf.find(b"\n")
         if i < 0:
             out, self.buf = self.buf, b""
@@ -98,7 +106,7 @@ class FakeUTM:
             self._reply(["BM", with_sum(self.bm_status)])
         elif cmd.startswith("GD"):
             data = "".join(enc3(v) for v in self.ranges)
-            lines = [cmd, with_sum("00"), with_sum("0000")]
+            lines = [cmd, with_sum("00"), with_sum(enc4(self.stamp))]
             lines += [with_sum(data[i:i + 64]) for i in range(0, len(data), 64)]
             if self.corrupt:
                 bad = lines[5]
@@ -266,6 +274,57 @@ try:
 except SystemExit:
     ok = True
 check("deter refuses --lidar sim (no drivetrain pose to simulate from)", ok)
+
+# 8. Dropouts (12-07): the Hokuyo fell off USB 6 times in 4 min and its error killed Main.py.
+import tempfile  # noqa: E402
+check("sensor clock: GD timestamp line decodes (24-bit ms)",
+      H.parse_stamp(["GD", with_sum("00"), with_sum(enc4(123456))]) == 123456)
+v_usb, _ = LPUB.dropout_verdict(100_000, 10.0, 102_100, 12.0)
+v_pwr, _ = LPUB.dropout_verdict(100_000, 10.0, 1_500, 12.0)
+v_wrap, _ = LPUB.dropout_verdict((1 << 24) - 500, 10.0, 1_500, 12.0)
+check("verdict: clock kept counting = USB; clock started over = power; wrap-safe",
+      (v_usb, v_pwr, v_wrap) == ("usb", "power", "usb"), f"{v_usb} {v_pwr} {v_wrap}")
+check("verdict: no clock reading = unknown, not a guess",
+      LPUB.dropout_verdict(None, 0, 5, 1)[0] == "unknown")
+
+
+class _Pub:
+    def __init__(self):
+        self.msgs = []
+
+    async def publish(self, m):
+        self.msgs.append(m)
+
+
+for case, new_stamp, want in (("usb", 200_000, "USB"), ("power", 800, "POWER")):
+    events = Path(tempfile.mkdtemp()) / "lidar-events.log"
+    port = FakeUTM(truth, stamp=200_000)
+    opens = []
+
+    def opener(case=case, new_stamp=new_stamp):
+        opens.append(1)
+        if len(opens) == 1:
+            raise FileNotFoundError("/dev/ttyLidar")       # still re-enumerating
+        return H.Hokuyo(port=FakeUTM(truth, stamp=new_stamp))
+    drv = LidarDriver(_Pub(), mode="real", hokuyo=H.Hokuyo(port=port), opener=opener,
+                      events_path=str(events))
+    first = asyncio.run(drv.read_once())
+    port.dead = True
+    try:
+        lost = asyncio.run(drv.read_once())
+        raised = False
+    except Exception:      # noqa: BLE001
+        raised = True
+    check(f"dropout ({case}): a dead port returns no scan instead of raising (Main.py lives)",
+          first is not None and not raised and lost is None and drv.hok is None)
+    drv._last_try = 0.0
+    still = asyncio.run(drv.read_once())                  # opener fails: still down, no raise
+    drv._last_try = 0.0
+    back = asyncio.run(drv.read_once())                   # opener works: scanning again
+    log = events.read_text()
+    check(f"dropout ({case}): reopens and scans again, LOST + BACK logged with the {want} verdict",
+          still is None and back is not None and drv.hok is not None and "LOST  #1" in log
+          and f"[{want}]" in log and "2 tries" in log, log.strip().replace("\n", " | "))
 
 print("\nALL PASS" if FAILS == 0 else f"\n{FAILS} check(s) FAILED")
 sys.exit(1 if FAILS else 0)

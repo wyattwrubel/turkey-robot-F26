@@ -68,6 +68,21 @@ def parse_gd(lines: list) -> list:
     return decode("".join(data))
 
 
+STAMP_WRAP_MS = 1 << 24          # the sensor's clock: 4 chars x 6 bits = 24-bit ms, wraps ~4.66 h
+
+
+def parse_stamp(lines: list):
+    """The sensor's own clock (ms since it powered up) from a GD response's timestamp line, or
+    None. It keeps counting through a USB drop and starts over when the sensor loses power, which
+    is how a dropout gets told apart (Sensors/LidarPublisher.py, 12-07)."""
+    if not lines or len(lines) < 3 or not line_ok(lines[2]) or len(lines[2]) != 5:
+        return None
+    v = 0
+    for c in lines[2][:4]:                 # 4-char encoding (decode() is for 3-char ranges)
+        v = (v << 6) | ((ord(c) - 0x30) & 0x3F)
+    return v
+
+
 def parse_params(lines: list) -> dict:
     """PP / VV body lines 'KEY:value;c' -> {KEY: value}."""
     out = {}
@@ -92,6 +107,7 @@ class Hokuyo:
         self.step_min, self.step_max = cfg.STEP_MIN, cfg.STEP_MAX
         self.step_front, self.steps_per_rev = cfg.STEP_FRONT, cfg.STEPS_PER_REV
         self.info = {}
+        self.last_stamp_ms = None     # sensor clock of the last good scan (parse_stamp)
 
     # Low level ------------------------------------------------------------
     def _command(self, cmd: str, max_lines: int = 200) -> list:
@@ -133,7 +149,10 @@ class Hokuyo:
         """One scan: ranges in mm from step_min to step_max, or None on a bad/missed reply."""
         cmd = f"GD{self.step_min:04d}{self.step_max:04d}00"
         lines = self._command(cmd)
-        return None if lines is None else parse_gd(lines)
+        ranges = None if lines is None else parse_gd(lines)
+        if ranges is not None:
+            self.last_stamp_ms = parse_stamp(lines)
+        return ranges
 
     def angles(self, n: int) -> list:
         """Sensor-frame angle (rad, + = counterclockwise from above) of each of n readings."""

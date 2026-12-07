@@ -46,6 +46,14 @@ STOP_M  = _env("STOP_M", 1.0)    # anything in the corridor this close to the fr
 SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M
 STALE_S = _env("STALE_S", 0.5)   # no scan for this long while the LiDAR is on: no forward motion
 
+# ── Dropouts (12-07: the Hokuyo fell off USB 6 times in 4 min and took Main.py down) ──────────
+REOPEN_S   = _env("REOPEN_S", 0.5)                # after a dropout, try to reopen this often
+# One line per dropout and per recovery, with the evidence for "power" vs "USB" (tools/lidar-watch)
+EVENTS_LOG = os.environ.get("LIDAR_EVENTS_LOG", os.path.expanduser("~/ME450/lidar-events.log"))
+# After a reconnect, the sensor's own clock within this of where it should be = it never lost
+# power (the USB link dropped); far behind = it restarted (its 12 V dipped or cut out).
+STAMP_SLACK_MS = 3000
+
 # ── Simulation (--lidar sim) ─────────────────────────────────────────────────
 # Round obstacles in zone coordinates (metres, the map's frame): [(x, y, radius), ...].
 # Empty = an open lot. Tests put their own in.
