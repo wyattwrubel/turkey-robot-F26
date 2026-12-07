@@ -190,17 +190,22 @@ class Robot:
                 self.present[name] = present
                 self.present_detail[name] = detail
 
+    def _probed(self, name, mode) -> bool:
+        """Not run by this profile, or simulated with no data of its own (the GPS in full mode,
+        12-07): HardwareProbe tells whether the real hardware is there anyway."""
+        return mode == "off" or (mode == "sim" and self.last_seen[name] is None)
+
     def unused_sources(self) -> list:
-        """Sources this profile doesn't run: the ones HardwareProbe checks."""
-        return [name for name, mode in self.sources.items() if mode == "off"]
+        """The sources HardwareProbe checks (see _probed)."""
+        return [name for name, mode in self.sources.items() if self._probed(name, mode)]
 
     def sources_msg(self) -> dict:
         now = time.monotonic()
         return {name: {"mode": mode,
                        "age": None if self.last_seen[name] is None
                               else round(now - self.last_seen[name], 1),
-                       "present": self.present[name] if mode == "off" else None,
-                       "detail": self.present_detail[name] if mode == "off" else ""}
+                       "present": self.present[name] if self._probed(name, mode) else None,
+                       "detail": self.present_detail[name] if self._probed(name, mode) else ""}
                 for name, mode in self.sources.items()}
 
     # ── Serialisers ───────────────────────────────────────────

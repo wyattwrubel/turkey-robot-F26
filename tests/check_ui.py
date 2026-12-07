@@ -152,6 +152,36 @@ def check_sources():
     m = r2.to_state_msg()["sources"]
     check("state message: unused IMU reports present + detail; an in-use source doesn't",
           m["imu"]["present"] is True and "BNO055" in m["imu"]["detail"] and m["servos"]["present"] is None, str(m["imu"]))
+    # 12-07: the GPS runs simulated in full mode, but the puck's light shows it plugged in + talking
+    class FakePuck:
+        def __init__(self, lines): self.lines = list(lines); self.written = False
+        def readline(self): return (self.lines.pop(0) if self.lines else "").encode()
+        def write(self, b): self.written = True
+        def close(self): pass
+    t = [0.0]
+
+    def tick():
+        t[0] += 0.1
+        return t[0]
+    puck = FakePuck(["$GPRMC,,V,,,,,,,,,,N*53\r\n", "$GPGGA,,,,,,0,00,,,M,,M,,*66\r\n"])
+    talk = HP.nmea_status(opener=lambda: puck, clock=tick)
+    silent = HP.nmea_status(opener=lambda: FakePuck([]), clock=tick)
+    fixed = HP.nmea_status(opener=lambda: FakePuck(["$GPGGA,1,4217.6,N,08342.7,W,1,08,1.0,250,M,,M,,*00"]),
+                           clock=tick)
+    check("GPS probe: puck sending NMEA = talking (no fix indoors), never written to",
+          talk == (True, "puck sending NMEA, no fix yet (indoors?)") and not puck.written, str(talk))
+    check("GPS probe: silent puck = not talking; a fix reports its satellites",
+          silent[0] is False and fixed == (True, "puck sending NMEA, fix, 8 satellites"), f"{silent} {fixed}")
+    r3 = Robot()
+    r3.set_sources({"gps": "sim", "imu": "real", "drivetrain": "real", "lidar": "real", "servos": "real"})
+    check("probe: a simulated GPS with no data of its own gets probed (full mode on the robot)",
+          r3.unused_sources() == ["gps"])
+    r3.set_present({"gps": (True, "puck sending NMEA")})
+    gm = r3.to_state_msg()["sources"]["gps"]
+    js_p = (REPO / "UserInterface" / "WebsitePresent" / "script.js").read_text()
+    check("GPS light: sim mode + puck talking reaches the page as present, which draws it green",
+          gm["mode"] == "sim" and gm["present"] is True and gm["detail"] == "puck sending NMEA"
+          and "s.mode === 'sim' && !fresh && s.present === true" in js_p, str(gm))
     for site in SITES:
         js = (REPO / "UserInterface" / site / "script.js").read_text()
         css = (REPO / "UserInterface" / site / "styles.css").read_text()

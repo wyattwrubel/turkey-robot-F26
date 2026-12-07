@@ -455,6 +455,12 @@ function applySources(sources) {
       cls = 'dot off'; tip = `${label}: not running in this profile`
     } else if (s.mode === 'missing') {
       cls = 'dot err'; tip = `${label}: hardware didn't answer at startup, running SIMULATED (sliders move nothing)`
+    } else if (s.mode === 'sim' && !fresh && s.present === true) {
+      // 12-07 (his ask): the GPS puck plugged in and talking shows green, though the robot runs
+      // GPS simulated (the 3 m puck can't meet the planner's RTK-fix rule; no RTK before the Expo)
+      cls = 'dot'; tip = `${label}: connected and talking (${s.detail}); the robot drives on simulated GPS`
+    } else if (s.mode === 'sim' && !fresh && s.present === false) {
+      cls = 'dot off'; tip = `${label}: simulated, and the hardware isn't talking (${s.detail})`
     } else if (s.mode === 'sim' && !fresh) {
       cls = 'dot off'; tip = `${label}: simulated, sends no data`
     } else if (!fresh) {
