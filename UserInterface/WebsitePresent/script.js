@@ -707,32 +707,73 @@ function sendPose(p, el) {
   send({ type: 'pose_command', pose: p })
 }
 
-// ── WASD ──────────────────────────────────────────────────────
+// ── WASD (12-07): W/S straight, A/D gentle ARCS, never a turn in place ──────
+// Sent as wheel_speeds, the same path as the wheel sliders (server clamp, E-stop/AUTO refusal,
+// ramp, LiDAR guard, over-current trip). Speed = the Speed Limit slider.
+// Turning in place on the floor pulled 25-34 A on rear-right and tripped the 30 A latch (12-07).
+// Arc radius estimate: skid-steer turning resistance falls with radius roughly as
+// 1 / (0.925 + 0.15 R/B) (Wong's empirical fit, tracked vehicles); B = 0.6 m track. Cutting the
+// ~29 A turning share to ~20 A (about 25 A total, under 30 A) needs R/B ~ 4.3, R ~ 2.6 m.
+// 3.0 m for margin. Real radius comes out wider than this (the tires slip), which is safer.
+// Unverified on the robot: watch current_log_*.csv on the first arcs.
+const ARC_RADIUS_M = 3.0
+const TRACK_M      = 0.6
+const _wasdHeld = new Set()
+let _wasdTimer = null
+
+function wasdWheels() {
+  const v = wheelCap()
+  const fwd = (_wasdHeld.has('w') ? 1 : 0) - (_wasdHeld.has('s') ? 1 : 0)
+  const turn = (_wasdHeld.has('a') ? 1 : 0) - (_wasdHeld.has('d') ? 1 : 0)   // + = left
+  if (fwd === 0 && turn === 0) return [0, 0, 0, 0]
+  const dir = fwd < 0 ? -1 : 1          // A/D alone arc forward; with S, arc backward
+  const inner = (ARC_RADIUS_M - TRACK_M / 2) / (ARC_RADIUS_M + TRACK_M / 2)   // 0.82 at 3 m
+  let l = 1, r = 1
+  if (turn > 0) l = inner               // left arc: left side is the inner side
+  if (turn < 0) r = inner
+  l *= dir * v; r *= dir * v
+  return [l, r, l, r]                   // fl, fr, rl, rr
+}
+
+function wasdSend() {
+  const w = wasdWheels()
+  WHEEL_DEFS.forEach((d, i) => showWheel(d.id, w[i]))
+  send({ type: 'wheel_speeds', wheels: w })
+}
+
 function wasdPress(k) {
-  if (!isManual) return
-  const keyEl = document.getElementById('key-' + k)
-  if (keyEl) keyEl.classList.add('pressed')
-  const btnId = WASD_DRIVE_BTNS[k]
-  if (btnId) document.getElementById(btnId)?.classList.add('lit')
-  send({ type: 'key_command', key: k, state: 'press' })
+  if (!isManual || _wasdHeld.has(k)) return
+  _wasdHeld.add(k)
+  document.getElementById('key-' + k)?.classList.add('pressed')
+  wasdSend()
+  if (!_wasdTimer) _wasdTimer = setInterval(wasdSend, 100)     // 10 Hz while held
 }
 
 function wasdRelease(k) {
-  const keyEl = document.getElementById('key-' + k)
-  if (keyEl) keyEl.classList.remove('pressed')
-  const btnId = WASD_DRIVE_BTNS[k]
-  if (btnId) document.getElementById(btnId)?.classList.remove('lit')
-  send({ type: 'key_command', key: k, state: 'release' })
+  if (!_wasdHeld.delete(k)) return
+  document.getElementById('key-' + k)?.classList.remove('pressed')
+  wasdSend()                                                 // zeros once nothing is held
+  if (_wasdHeld.size === 0) { clearInterval(_wasdTimer); _wasdTimer = null }
 }
 
+function wasdReleaseAll() { [..._wasdHeld].forEach(wasdRelease) }
+
+const WASD_KEYS = ['w', 'a', 's', 'd']
 document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase()
-  if (k in WASD_DRIVE_BTNS && !e.repeat) wasdPress(k)
+  if (!WASD_KEYS.includes(k) || e.repeat || e.metaKey || e.ctrlKey) return
+  if (e.target && /^(TEXTAREA|SELECT)$/.test(e.target.tagName)) return
+  if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return
+  e.preventDefault()
+  wasdPress(k)
 })
 document.addEventListener('keyup', e => {
   const k = e.key.toLowerCase()
-  if (k in WASD_DRIVE_BTNS) wasdRelease(k)
+  if (WASD_KEYS.includes(k)) wasdRelease(k)
 })
+// Lost focus while a key is down (alt-tab, click elsewhere): stop, don't keep driving.
+window.addEventListener('blur', wasdReleaseAll)
+document.addEventListener('visibilitychange', () => { if (document.hidden) wasdReleaseAll() })
 
 // ═══════════════════════════════════════════════
 // E-STOP

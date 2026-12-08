@@ -589,8 +589,15 @@ def check_wheel_sliders():
     check("presentation page (the only UI, 12-03): speed limit + wheel sliders visible, joystick hidden, "
           "E-STOP pinned",
           "present-hide" not in col.split(">")[0] and 'max="2.5"' in col
-          and 'class="drive-g present-hide"' in page and 'class="wasd-wrap present-hide"' in page
+          and 'class="drive-g present-hide"' in page and 'class="wasd-wrap"' in page
           and "#pctrl .ctrl-bot { position:sticky" in css)
+    # WASD back (12-07): straight + arcs over wheel_speeds, never the old spin-in-place key_command.
+    pjs = (REPO / "UserInterface" / "WebsitePresent" / "script.js").read_text()
+    wasd = pjs[pjs.index("// ── WASD (12-07)"):pjs.index("// E-STOP")]
+    check("presentation WASD: arcs (ARC_RADIUS_M 3.0), both sides same sign, wheel_speeds, stops on blur",
+          "const ARC_RADIUS_M = 3.0" in wasd and "key_command" not in wasd
+          and "type: 'wheel_speeds'" in wasd and "addEventListener('blur', wasdReleaseAll)" in wasd
+          and "return [l, r, l, r]" in wasd)
 
 
 def port_open():

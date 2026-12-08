@@ -236,7 +236,7 @@
         </div>
 
         <!-- RIGHT: Speed limit + wheel sliders (12-03: this page is the only UI now). The joystick
-             buttons and WASD stay hidden. -->
+             buttons stay hidden; WASD is back (12-07) as straight + arcs, no spin. -->
         <div class="ctrl-col">
 
           <div class="clbl">Speed Limit</div>
@@ -275,20 +275,20 @@
               onmousedown="startDrive('d','drive-right')" onmouseup="stopDrive('d','drive-right')">► Right</button>
           </div>
 
-          <div class="div present-hide"></div>
-          <div class="clbl present-hide">WASD Drive</div>
-          <div class="wasd-wrap present-hide">
+          <div class="div"></div>
+          <div class="clbl">Keyboard drive (manual): W/S straight, A/D arcs ~3 m, hold to run</div>
+          <div class="wasd-wrap">
             <div class="wasd-g">
               <div class="wbtn empty"></div>
               <div class="wbtn" id="key-w"
-                onmousedown="wasdPress('w')" onmouseup="wasdRelease('w')">W</div>
+                onpointerdown="wasdPress('w')" onpointerup="wasdRelease('w')" onpointerleave="wasdRelease('w')">W</div>
               <div class="wbtn empty"></div>
               <div class="wbtn" id="key-a"
-                onmousedown="wasdPress('a')" onmouseup="wasdRelease('a')">A</div>
+                onpointerdown="wasdPress('a')" onpointerup="wasdRelease('a')" onpointerleave="wasdRelease('a')">A</div>
               <div class="wbtn" id="key-s"
-                onmousedown="wasdPress('s')" onmouseup="wasdRelease('s')">S</div>
+                onpointerdown="wasdPress('s')" onpointerup="wasdRelease('s')" onpointerleave="wasdRelease('s')">S</div>
               <div class="wbtn" id="key-d"
-                onmousedown="wasdPress('d')" onmouseup="wasdRelease('d')">D</div>
+                onpointerdown="wasdPress('d')" onpointerup="wasdRelease('d')" onpointerleave="wasdRelease('d')">D</div>
             </div>
           </div>
 
