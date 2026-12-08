@@ -733,7 +733,24 @@ class MPC_loop:
         finally:
             self._solving = False
 
+    # ── Direct drive (12-07): map-free chase, the planner gives wheel speeds ──
+    DIRECT_TIMEOUT_S = 0.5   # no Drive command for this long: wheels to 0, back to idle
+
+    def direct_drive(self, v_l: float, v_r: float) -> None:
+        """Planner-commanded wheel speeds (m/s), clipped to the speed cap each tick. Used by the
+        straight chase indoors: no map, no A*, no MPC. Times out to 0 on its own."""
+        self._direct_u = np.array([float(v_l), float(v_r)])
+        self._direct_t = time.monotonic()
+        self._mode     = "direct"
+
     async def _MPC_Main_inner(self, logger=None):
+        if self._mode == "direct":
+            if time.monotonic() - getattr(self, "_direct_t", 0.0) > self.DIRECT_TIMEOUT_S:
+                self._mode = "idle"
+                await self._send(np.zeros(2))
+                return
+            await self._send(np.clip(self._direct_u, self._v_min, self._v_max))
+            return
 
         # ── Pivot ──────────────────────────────────────────────────────────────
         if self._mode == "pivot":

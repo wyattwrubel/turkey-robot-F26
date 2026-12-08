@@ -164,6 +164,9 @@ class StatePlannerReceiver:
     CHASE_RANDOM_COMBOS      = False
     # Chase approach shape (X2) when combos are off: "zigzag" (ZigZag.py) or "straight" (W26).
     CHASE_APPROACH           = "straight"
+    # Map-free straight chase (12-07): drive at the bird by its camera bearing, no A*/MPC.
+    CHASE_DIRECT_SPEED       = 1.0    # m/s, outer wheel; the speed cap and UI limit still apply
+    CHASE_STEER_GAIN         = 1.0    # per radian of bearing; never reverses a side (no pivot)
     ZIGZAG_TICK_S            = 0.1    # seconds — leg-switch check interval
     ZIGZAG_SWITCH_EARLY_M    = 0.3    # metres — start the next leg this far before the vertex
     ZIGZAG_BEARING_GUARD_DEG = 10.0   # end a leg early if the bird gets this close to the FOV edge
@@ -417,7 +420,9 @@ class StatePlannerReceiver:
             # direction for Alert rotation after the turkey disappears.
             self.last_known_fov_angle = float(nearest[2])
 
-            turkey_in_zone = self.ZoneChecker.is_inside(nearest[0], nearest[1])
+            # 12-07 (his call): indoors there is no real position, so the W26 parking-lot zone
+            # can't say where the bird is. Any confirmed turkey starts the chase.
+            turkey_in_zone = True
 
         if turkey_in_zone:
             self._turkey_in_zone_event.set()
@@ -703,10 +708,6 @@ class StatePlannerReceiver:
                         await asyncio.sleep(self.CHASE_NAV_RATE_S)
                         continue
 
-                    if self.ZoneChecker.is_outside(turkey_pos[0], turkey_pos[1]):
-                        self._dbg("[Chase/Nav] Turkey exited zone — Alert (end_of_chase)")
-                        end_of_chase_result[0] = True
-                        return
 
                     # ── Proximity stop ────────────────────────────────────────
                     # If the robot is within CHASE_STOP_DIST_M, cut speed to 0
@@ -744,6 +745,7 @@ class StatePlannerReceiver:
                             chase_speed["holding"] = True
                             await self._SpeedCap_Publish(0.0)
                             too_close = True
+                        await self.MotionCommand_Publisher.publish({"Id": "Drive", "Cmd": [0.0, 0.0]})
                         await asyncio.sleep(self.CHASE_NAV_RATE_S)
                         continue
 
@@ -761,7 +763,7 @@ class StatePlannerReceiver:
                         await self._zigzag_step(zz, turkey_pos, now)
                         await asyncio.sleep(self.ZIGZAG_TICK_S)
                     else:
-                        await self._publish_chase_move(turkey_pos)
+                        await self._direct_chase_step()
                         await asyncio.sleep(self.CHASE_NAV_RATE_S)
 
                 else:
@@ -786,6 +788,7 @@ class StatePlannerReceiver:
                             await self.MotionCommand_Publisher.publish(
                                 {"Id": "SpeedCap", "Cmd": 0.0}
                             )
+                            await self.MotionCommand_Publisher.publish({"Id": "Drive", "Cmd": [0.0, 0.0]})
                             stopped = True
                         end_of_chase_result[0] = False
                         return
@@ -905,6 +908,19 @@ class StatePlannerReceiver:
     # ------------------------------------------------------------------
     # Navigation helpers
     # ------------------------------------------------------------------
+
+    async def _direct_chase_step(self) -> None:
+        """One tick of the map-free straight chase (12-07): both sides forward, the side away
+        from the bird a little faster, by the nearest turkey's camera bearing (+ = left)."""
+        if not self.Turkeys:
+            return
+        robot_pos = np.array(self.Current_RobotPose[:2])
+        t = min(self.Turkeys, key=lambda t: np.linalg.norm(np.array(t[:2]) - robot_pos))
+        bearing = float(t[2]) if len(t) > 2 else 0.0
+        d = float(np.clip(self.CHASE_STEER_GAIN * bearing, -1.0, 1.0))
+        v_l, v_r = 1.0 - d, 1.0 + d
+        k = self.CHASE_DIRECT_SPEED / max(v_l, v_r)
+        await self.MotionCommand_Publisher.publish({"Id": "Drive", "Cmd": [v_l * k, v_r * k]})
 
     def _pick_combo(self) -> Combo:
         """Next F8 combo (X3); every pick is logged."""

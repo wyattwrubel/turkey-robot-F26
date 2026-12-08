@@ -109,6 +109,10 @@ class TrajectoryTracker:
         elif input_id == "SpeedCap":
             self._SpeedCap_CMD_Receiver(data)
             await self.MotionCommandPub.publish(data)
+        elif input_id == "Drive":
+            # 12-07: direct wheel speeds [v_l, v_r] from the planner's map-free chase.
+            v_l, v_r = data.get("Cmd", [0.0, 0.0])[:2]
+            self.MPC.direct_drive(v_l, v_r)
         else:
             print(f"[Nav] Bad TrajectoryCMD Id: {input_id}")
 
