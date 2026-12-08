@@ -21,6 +21,15 @@ from dataclasses import dataclass, field
 from Vision import config
 
 
+def _on_person(b, p):
+    x1, y1, x2, y2 = b; cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    if p[0] <= cx <= p[2] and p[1] <= cy <= p[3]:
+        return True
+    ix = max(0.0, min(b[2], p[2]) - max(b[0], p[0])); iy = max(0.0, min(b[3], p[3]) - max(b[1], p[1]))
+    u = (b[2] - b[0]) * (b[3] - b[1]) + (p[2] - p[0]) * (p[3] - p[1]) - ix * iy
+    return u > 0 and ix * iy / u > config.PERSON_VETO_IOU
+
+
 @dataclass
 class Track:
     id: int
@@ -51,9 +60,13 @@ class Confirmer:
         self._next_id = 0
         self.confirm_latencies = []      # seconds from first sighting to confirmation (F4)
 
-    def update(self, detections, image_width, now=None):
-        """detections: objects with .box and .conf (one class). Returns all live tracks."""
+    def update(self, detections, image_width, now=None, persons=()):
+        """detections: objects with .box and .conf (one class). Returns all live tracks.
+        persons: person boxes this frame; a detection overlapping one (IoU over config.PERSON_VETO_IOU, or its
+        centre inside the person box) earns no evidence (12-07 person veto)."""
         now = time.monotonic() if now is None else now
+        if persons and config.PERSON_VETO:
+            detections = [d for d in detections if not any(_on_person(d.box, p.box) for p in persons)]
         gate_px = self.gate * image_width
         unmatched = list(range(len(detections)))
 

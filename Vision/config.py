@@ -100,7 +100,20 @@ CLASS_SETS = {
     "v3":   {"names": {0: "turkey", 1: "person", 2: "vehicle", 3: "bird"},
              "turkey": {0}, "person": {1}, "bird": {3},
              "conf": {"turkey": 0.15, "bird": 0.25, "person": 0.50}},
+    # v3.2 (f26_turkey_v3_2.hef, 12-07): v3 plus a 5th class "decoy" trained on robot-camera decoy photos. A decoy
+    # box counts as a turkey (DECOY_AS_TURKEY); a turkey box and a decoy box on one object merge into one.
+    # Decoy threshold must stay >= turkey's, or merge_turkey_bird would demote a merged decoy to bird.
+    # Decoy 0.30 (12-07, Karthik): on v3.2's 8-bit predictions people photos with a turkey or decoy box go 6/150
+    # at 0.15 -> 3/150 at 0.30, while decoy hits on the robot-camera test set stay 12/15 (real hits score 0.7-0.94).
+    "v32":  {"names": {0: "turkey", 1: "person", 2: "vehicle", 3: "bird", 4: "decoy"},
+             "turkey": {0}, "person": {1}, "bird": {3}, "decoy": {4},
+             "conf": {"turkey": 0.15, "bird": 0.25, "person": 0.50, "decoy": 0.30}},
 }
+# 1 = a decoy detection is published as a turkey (expo). 0 = decoy boxes are dropped (real turkeys only).
+DECOY_AS_TURKEY = bool(_env("DECOY_AS_TURKEY", 1, int))
+# A turkey box overlapping a person box earns no evidence in Confirm (12-07 audit: no veto existed).
+PERSON_VETO = bool(_env("PERSON_VETO", 1, int))
+PERSON_VETO_IOU = 0.3
 
 
 def class_set_for(hef_path=None, classes=None):
@@ -108,7 +121,10 @@ def class_set_for(hef_path=None, classes=None):
     name = classes or MODEL_CLASSES
     if name != "auto":
         return name
-    return "v3" if hef_path is not None and "v3" in Path(hef_path).stem else "w26"
+    stem = Path(hef_path).stem if hef_path is not None else ""
+    if "v3_2" in stem:            # checked first: "v3" would match too and drop the decoy class silently
+        return "v32"
+    return "v3" if "v3" in stem else "w26"
 
 # Per-class confidence thresholds. W26 deployed turkey 0.30, person 0.80, vehicle 0.95.
 CONF_THRESH = {
@@ -116,6 +132,7 @@ CONF_THRESH = {
     "person": _env("CONF_PERSON", 0.80, float),
     "vehicle": 0.95,
     "bird": _env("CONF_BIRD", 0.25, float),
+    "decoy": _env("CONF_DECOY", 0.30, float),     # v3.2 decoy class; keep >= turkey
 }
 DECODE_CONF = min(CONF_THRESH.values())     # floor used inside the decoder before per-class filtering
 

@@ -85,6 +85,27 @@ check("v3 class set auto from HEF name", config.class_set_for("/x/f26_turkey_v3.
 cs = config.CLASS_SETS["v3"]
 check("v3: bird id 3, turkey 0.15", cs["bird"] == {3} and cs["conf"]["turkey"] == 0.15)
 check("bird threshold exists", "bird" in config.CONF_THRESH)
+
+# 6. v3.2 (12-07): decoy class set, decoy -> turkey merge, person veto
+check("v3.2 HEF name -> class set v32 (not v3)", config.class_set_for("/x/f26_turkey_v3_2.hef") == "v32"
+      and config.class_set_for("/x/f26_turkey_v3_1.hef") == "v3")
+c32 = config.CLASS_SETS["v32"]
+check("v32: 5 names, decoy 4, decoy threshold >= turkey", len(c32["names"]) == 5 and c32["decoy"] == {4}
+      and c32["conf"]["decoy"] >= c32["conf"]["turkey"])
+from Vision.Detector import Detection, merge_turkey_decoy
+t = Detection(0, "turkey", 0.30, (100, 100, 200, 200), {"turkey": 0.30})
+d = Detection(4, "decoy", 0.60, (102, 101, 201, 199), {"decoy": 0.60})
+lone = Detection(4, "decoy", 0.40, (400, 300, 450, 340), {"decoy": 0.40})
+m = merge_turkey_decoy([t, d, lone])
+check("decoy on a turkey box merges into one turkey (higher score kept)", sum(x.name == "turkey" for x in m) == 2
+      and not any(x.name == "decoy" for x in m) and max(x.conf for x in m) == 0.60)
+from Vision.Confirm import Confirmer
+cf = Confirmer(k=1, n=1)
+p = Detection(1, "person", 0.9, (90, 50, 220, 260), {})
+cf.update([Detection(0, "turkey", 0.5, (120, 120, 180, 180), {})], 640, now=0.0, persons=[p])
+check("person veto: a turkey box on a person earns no evidence", len(cf.tracks) == 0)
+cf.update([Detection(0, "turkey", 0.5, (400, 300, 450, 340), {})], 640, now=0.1, persons=[p])
+check("person veto leaves a turkey away from people alone", len(cf.tracks) == 1)
 check("v3: person 0.50 (12-07), w26 models keep CONF_THRESH's 0.80",
       cs["conf"].get("person") == 0.50 and "conf" not in config.CLASS_SETS["w26"])
 

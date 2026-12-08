@@ -98,6 +98,28 @@ class _PtBackend:
         pass
 
 
+def merge_turkey_decoy(dets, iou=None):
+    """v3.2: a decoy box becomes a turkey box (the robot counts the decoy as a turkey). A decoy box on the same
+    object as a turkey box (IoU over config.MERGE_IOU) merges into it: one object, one track, higher score kept."""
+    iou = config.MERGE_IOU if iou is None else iou
+    turkeys = [d for d in dets if d.name == "turkey"]
+    keep = [d for d in dets if d.name != "decoy"]
+    for dc in (d for d in dets if d.name == "decoy"):
+        best, bt = 0.0, None
+        for t in turkeys:
+            v = box_iou(t.box, dc.box)
+            if v > best:
+                best, bt = v, t
+        if bt is not None and best > iou:
+            bt.scores["decoy"] = dc.conf
+            if dc.conf > bt.conf:
+                bt.conf, bt.box = dc.conf, dc.box
+        else:
+            dc.name = "turkey"; dc.scores = {"decoy": dc.conf}
+            keep.append(dc); turkeys.append(dc)
+    return keep
+
+
 def merge_turkey_bird(dets, turkey_thresh, iou=None):
     """V3-DESIGN 11.3: a turkey box and a bird box on the same animal (IoU over config.MERGE_IOU)
     become one detection, turkey if its turkey score passes turkey_thresh, else bird; both scores
@@ -131,18 +153,30 @@ class Detector:
         cs = config.CLASS_SETS[self.class_set]
         self.names, self.turkey_ids, self.person_ids = cs["names"], cs["turkey"], cs["person"]
         self.bird_ids = cs.get("bird", set())
+        self.decoy_ids = cs.get("decoy", set()) if config.DECOY_AS_TURKEY else set()
+        self._all_ids = set(self.names)
         # per-model thresholds: the class set's "conf" wins unless VISION_CONF_<NAME> is set
         self.thresh = dict(config.CONF_THRESH)
         for k, v in cs.get("conf", {}).items():
             if f"VISION_CONF_{k.upper()}" not in os.environ:
                 self.thresh[k] = v
-        decode_conf = min(self.thresh[k] for k in ("turkey", "person", "bird") if k in self.thresh)
+        decode_conf = min(self.thresh[k] for k in ("turkey", "person", "bird", "decoy") if k in self.thresh)
         if self.backend_name == "hailo":
             self._b = _HailoBackend(hef, decode_conf)
         elif self.backend_name == "pt":
             self._b = _PtBackend(pt_path or config.PT_PATH, config.PT_IMGSZ, decode_conf)
         else:
             raise ValueError(f"Detector backend must be 'hailo' or 'pt', got {self.backend_name!r}")
+        if self.backend_name == "hailo":
+            # 12-07 audit: a class set with fewer names than the model's classes drops the extra classes silently
+            # (a 5-class v3.2 HEF read as "v3" would never show a decoy). Fail loudly instead.
+            ch = [o.shape[-1] for o in self._b.hef.get_output_vstream_infos()]
+            if 64 in ch:
+                ncs = {c for c in ch if c != 64}
+                if ncs and max(ncs) != len(self.names):
+                    self.close()
+                    raise ValueError(f"model has {max(ncs)} classes but class set '{self.class_set}' names "
+                                     f"{len(self.names)}: set VISION_MODEL_CLASSES (v3 = 4, v32 = 5)")
         self._t_last = None
         self.fps = 0.0
 
@@ -169,11 +203,15 @@ class Detector:
                 name = "person"
             elif c in self.bird_ids:
                 name = "bird"
+            elif c in self.decoy_ids:
+                name = "decoy"
             else:
                 continue
             if s < self.thresh[name]:
                 continue
             out.append(Detection(c, name, float(s), tuple(float(v) for v in box), {name: float(s)}))
+        if self.decoy_ids:
+            out = merge_turkey_decoy(out)       # before the bird merge, so a decoy pairs with its bird box as a turkey
         if self.bird_ids:
             out = merge_turkey_bird(out, self.thresh["turkey"])
 

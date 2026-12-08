@@ -482,7 +482,7 @@ class VisionObject:
         # v3: VISION_TRIGGER_CLASSES=turkey,bird also sends merged bird detections to the planner
         turkeys = [d for d in dets if d.name in vcfg.TRIGGER_CLASSES]
         humans  = [d for d in dets if d.name == "person"]
-        self._confirmer.update(turkeys, w)
+        self._confirmer.update(turkeys, w, persons=humans)
         confirmed = self._confirmer.confirmed_tracks()
 
         cam = self._camera_model

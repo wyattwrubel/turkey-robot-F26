@@ -11,7 +11,8 @@
 #   ui-enable --model v2   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3
 #                          (YOLOv8s, 4 classes with bird; the default), v31 = f26_turkey_v3_1 (v3
-#                          fine-tuned on indoor decoy photos 12-07; same classes and decoder).
+#                          fine-tuned on indoor decoy photos 12-07; same classes and decoder), v32 =
+#                          f26_turkey_v3_2 (v3 + a decoy class trained on robot-camera photos; decoy counts as turkey).
 #   ui-disable             stop it
 #   UI_ENABLE_ASSUME_YES=1 ui-enable   skips the "drive" prompt (for scripted restarts only)
 #
@@ -41,17 +42,18 @@ for arg in "$@"; do
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
     -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
-    *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3|v31)" >&2; exit 2 ;;
+    *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3|v31|v32)" >&2; exit 2 ;;
   esac
 done
-[ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2, v3 or v31" >&2; exit 2; }
+[ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2, v3, v31 or v32" >&2; exit 2; }
 [ -z "$MODEL" ] && MODEL="v3"
 case "$MODEL" in
   "") MODEL_ENV="" ;;
   v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
   v3) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
   v31) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_1.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
-  *) echo "ui-enable: unknown model '$MODEL' (use v1, v2, v3 or v31)" >&2; exit 2 ;;
+  v32) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_2.hef VISION_MODEL_CLASSES=v32 VISION_REQUIRE_DETECTOR=1" ;;
+  *) echo "ui-enable: unknown model '$MODEL' (use v1, v2, v3, v31 or v32)" >&2; exit 2 ;;
 esac
 
 if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then
