@@ -508,9 +508,9 @@ def check_lidar_view():
     check("ui-enable: always full, v3.2 by default, LiDAR always on",
           'PROFILE="full"' in sh and 'PROFILE="deter"' not in sh and '[ -z "$MODEL" ] && MODEL="v32"' in sh
           and "WANT_LIDAR=1\n" in sh)
-    check("ui-enable: --model (and --help) are the only options; --full is a no-op",
-          all(f not in opts for f in ("--link", "--lidar", "--no-lidar", "--yes", "--ops"))
-          and "--model)" in opts and "--full) ;;" in opts)
+    check("ui-enable: --model (and --help) are the only options; full is built in, no --full",
+          all(f not in opts for f in ("--full", "--link", "--lidar", "--no-lidar", "--yes", "--ops"))
+          and "--model)" in opts)
     # The "model file on the Pi?" check must look for the real file name (v32 -> f26_turkey_v3_2.hef),
     # not f26_turkey_<model>.hef, which made every v31/v32 start refuse.
     check("ui-enable: model-file check uses each model's real HEF name",

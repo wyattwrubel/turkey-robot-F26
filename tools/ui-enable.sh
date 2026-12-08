@@ -14,7 +14,6 @@
 #                          fine-tuned on indoor decoy photos 12-07; same classes and decoder), v32 =
 #                          f26_turkey_v3_2 (v3 + a decoy class trained on robot-camera photos; decoy
 #                          counts as turkey; THE DEFAULT since 12-07).
-#   ui-enable --full       same as ui-enable (full is the only mode; accepted so the habit works)
 #   ui-disable             stop it
 #   UI_ENABLE_ASSUME_YES=1 ui-enable   skips the "drive" prompt (for scripted restarts only)
 #
@@ -43,8 +42,7 @@ for arg in "$@"; do
   case "$arg" in
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
-    --full) ;;                       # full is the only mode; accepted for habit
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3|v31|v32)" >&2; exit 2 ;;
   esac
 done
