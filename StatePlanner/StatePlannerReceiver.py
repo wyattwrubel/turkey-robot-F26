@@ -160,9 +160,10 @@ class StatePlannerReceiver:
 
     # F8 combos (X3): each chase picks approach x speed profile x opening pose x
     # sound from Combos.COMBOS. False = W26's chase with CHASE_APPROACH below.
-    CHASE_RANDOM_COMBOS      = True
+    # 12-07 (his call, building it step by step): combos off and a straight-line chase, no zig-zag.
+    CHASE_RANDOM_COMBOS      = False
     # Chase approach shape (X2) when combos are off: "zigzag" (ZigZag.py) or "straight" (W26).
-    CHASE_APPROACH           = "zigzag"
+    CHASE_APPROACH           = "straight"
     ZIGZAG_TICK_S            = 0.1    # seconds — leg-switch check interval
     ZIGZAG_SWITCH_EARLY_M    = 0.3    # metres — start the next leg this far before the vertex
     ZIGZAG_BEARING_GUARD_DEG = 10.0   # end a leg early if the bird gets this close to the FOV edge
@@ -301,9 +302,10 @@ class StatePlannerReceiver:
     # ------------------------------------------------------------------
 
     def _enter_scan(self) -> None:
-        self._dbg(f"[Mode] -> SCAN  (waypoint idx={self._scan_idx})")
-        self._mode = Mode.SCAN
-        self._start_task(self.Scan_Routine())
+        # 12-07 (his call): no Scan in AUTO. Turning in place on the floor trips the drive's
+        # over-current latch, so every way into Scan (AUTO with no bird, a chase that loses it)
+        # goes to the stationary Alert instead. Scan_Routine is kept but nothing in AUTO starts it.
+        self._enter_alert(end_of_chase=False)
 
     def _enter_chase(self) -> None:
         self._dbg("[Mode] -> CHASE")
@@ -552,8 +554,8 @@ class StatePlannerReceiver:
             return
 
         if self._mode == Mode.IDLE:
-            self._dbg("[Arbitrate] IDLE -> SCAN")
-            self._enter_scan()
+            self._dbg("[Arbitrate] IDLE -> ALERT (no Scan, 12-07)")
+            self._enter_alert(end_of_chase=False)
 
     # ------------------------------------------------------------------
     # Scan Routine
@@ -846,113 +848,17 @@ class StatePlannerReceiver:
     # ------------------------------------------------------------------
 
     async def Alert_Routine(self, end_of_chase: bool = False) -> None:
+        """Stationary Alert (12-07, his call): the wheels never move here. The dog barks and
+        moves its servos, alternating TerritorialWarning and ShortWarningBurst, until a turkey
+        in the zone preempts it into Chase (_arbitrate). W26's turn-toward-the-bird (Path 1)
+        and the two 360 spins (Paths 2/3) are gone: a turn in place on the floor trips the
+        drive's over-current latch. end_of_chase is kept for callers and the log only."""
         await self.MacroState_Publisher.publish({"Id": "Alert"})
-        await self._SpeedCap_Publish(self.SPEED_ALERT)
-        self._dbg(f"[Alert] Starting — end_of_chase={end_of_chase}")
-
-        if end_of_chase:
-            # ── Path 1: turkey crossed zone boundary ──────────────────────────
-            async def _orient_track_loop() -> None:
-                while True:
-                    await asyncio.sleep(2.0)
-                    if not self.turkey_detected or self.last_known_turkey_pos is None:
-                        self._dbg("[Alert/Path1] Turkey out of sight — orient tracking paused")
-                        await asyncio.sleep(2.0)
-                        continue
-                    rx, ry        = float(self.Current_RobotPose[0]), float(self.Current_RobotPose[1])
-                    tx, ty        = float(self.last_known_turkey_pos[0]), float(self.last_known_turkey_pos[1])
-                    wait_heading  = np.arctan2(-(ty - ry), tx - rx)
-                    wait_heading  = ((wait_heading + np.pi) % (2 * np.pi)) - np.pi
-                    drive_heading = (wait_heading + np.pi) % (2 * np.pi) - np.pi
-                    self._dbg(f"[Alert/Path1] Orient -> ({tx:.2f},{ty:.2f}), heading={np.degrees(wait_heading):.1f}°")
-                    await self.MotionCommand_Publisher.publish(
-                        {"Id": "Orient", "Cmd": [rx, ry, drive_heading]}
-                    )
-                    await self._wait_for_heading(wait_heading)
-
-            if self.last_known_turkey_pos is not None:
-                rx, ry        = float(self.Current_RobotPose[0]), float(self.Current_RobotPose[1])
-                tx, ty        = float(self.last_known_turkey_pos[0]), float(self.last_known_turkey_pos[1])
-                wait_heading  = np.arctan2(-(ty - ry), tx - rx)
-                wait_heading  = ((wait_heading + np.pi) % (2 * np.pi)) - np.pi
-                drive_heading = (wait_heading + np.pi) % (2 * np.pi) - np.pi
-                self._dbg(f"[Alert] Path1 — initial orient toward ({tx:.2f},{ty:.2f}), "
-                           f"heading={np.degrees(wait_heading):.1f}°")
-                await self.MotionCommand_Publisher.publish(
-                    {"Id": "Orient", "Cmd": [rx, ry, drive_heading]}
-                )
-                await self._wait_for_heading(wait_heading)
-
-            self._dbg("[Alert] Path1 — boundary chase exit (2 min)")
-            orient_task = asyncio.get_event_loop().create_task(_orient_track_loop())
-            try:
-                await self._module_alert._territorial_warning()
-                await self._module_alert._short_warning_burst()
-                await self._module_alert._territorial_warning()
-                await self._module_alert._short_warning_burst()
-            finally:
-                orient_task.cancel()
-
-        else:
-            # ── Path 2 / Path 3: lost visual ──────────────────────────────────
-            self._lose_visual_count += 1
-            use_path2 = (self._lose_visual_count % 2 == 1)
-
-            # Determine rotation direction from the last known FOV angle.
-            # fov_angle is + = left (C2) and +theta is CCW, so we turn toward
-            # the side the turkey was last seen:
-            # fov_angle > 0 → turkey was left  of centre → turn left  (step = +90°)
-            # fov_angle < 0 → turkey was right of centre → turn right (step = -90°)
-            # fov_angle == 0 is excluded by design (only lost when not in frame).
-            step_sign   = 1.0 if self.last_known_fov_angle > 0.0 else -1.0
-            step_rad    = step_sign * np.radians(self.ALERT_ROTATION_STEP_DEG)
-            direction   = "left" if step_sign > 0 else "right"
-            self._dbg(
-                f"[Alert] Path{'2' if use_path2 else '3'} "
-                f"(lose-visual #{self._lose_visual_count}) — "
-                f"{self.ALERT_ROTATION_STEPS} × {self.ALERT_ROTATION_STEP_DEG}° "
-                f"turning {direction} "
-                f"(last_fov={np.degrees(self.last_known_fov_angle):.1f}°)"
-            )
-
-            async def _directed_rotation() -> None:
-                """
-                Execute ALERT_ROTATION_STEPS × 90° turns in the direction the
-                turkey was last seen (2 full rotations).  Uses closed-loop
-                Orient + _wait_for_heading so each step actually settles before
-                the next fires.  The coroutine completes after all steps are
-                done — it does NOT loop indefinitely.
-                """
-                base_heading = float(self.Current_RobotPose[2])
-                for step in range(1, self.ALERT_ROTATION_STEPS + 1):
-                    robot_pos     = np.array(self.Current_RobotPose[:3])
-                    # Accumulate steps from the base heading in the chosen direction.
-                    wait_heading  = (base_heading + step * step_rad + np.pi) % (2 * np.pi) - np.pi
-                    drive_heading = (wait_heading + np.pi) % (2 * np.pi) - np.pi
-                    self._dbg(
-                        f"[Alert/Rotate] step={step}/{self.ALERT_ROTATION_STEPS} "
-                        f"heading={np.degrees(wait_heading):.1f}° ({direction})"
-                    )
-                    await self.MotionCommand_Publisher.publish(
-                        {"Id": "Orient", "Cmd": [robot_pos[0], robot_pos[1], drive_heading]}
-                    )
-                    await self._wait_for_heading(wait_heading)
-
-            # Run the directed rotation, then the behavior substate.
-            # The rotation task is awaited (not fire-and-forget) so we know
-            # exactly when all 8 steps are done before the substate begins.
-            # Both are cancellable by the outer _arbitrate preempt.
-            await _directed_rotation()
-
-            if use_path2:
-                self._dbg(f"[Alert] Path2 — TerritorialWarning")
-                await self._module_alert._territorial_warning()
-            else:
-                self._dbg(f"[Alert] Path3 — ShortWarningBurst")
-                await self._module_alert._short_warning_burst()
-
-        self._dbg("[Alert] Complete — resuming Scan")
-        self._enter_scan()
+        await self._SpeedCap_Publish(0.0)
+        self._dbg(f"[Alert] Starting (stationary) — end_of_chase={end_of_chase}")
+        while True:
+            await self._module_alert._territorial_warning()
+            await self._module_alert._short_warning_burst()
 
     # ------------------------------------------------------------------
     # Manual Chase Cycle (manual mode only)
