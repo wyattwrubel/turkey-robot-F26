@@ -10,9 +10,11 @@
 #                          on USB.
 #   ui-enable --model v2   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3
-#                          (YOLOv8s, 4 classes with bird; the default), v31 = f26_turkey_v3_1 (v3
+#                          (YOLOv8s, 4 classes with bird), v31 = f26_turkey_v3_1 (v3
 #                          fine-tuned on indoor decoy photos 12-07; same classes and decoder), v32 =
-#                          f26_turkey_v3_2 (v3 + a decoy class trained on robot-camera photos; decoy counts as turkey).
+#                          f26_turkey_v3_2 (v3 + a decoy class trained on robot-camera photos; decoy
+#                          counts as turkey; THE DEFAULT since 12-07).
+#   ui-enable --full       same as ui-enable (full is the only mode; accepted so the habit works)
 #   ui-disable             stop it
 #   UI_ENABLE_ASSUME_YES=1 ui-enable   skips the "drive" prompt (for scripted restarts only)
 #
@@ -41,18 +43,20 @@ for arg in "$@"; do
   case "$arg" in
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --full) ;;                       # full is the only mode; accepted for habit
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3|v31|v32)" >&2; exit 2 ;;
   esac
 done
 [ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2, v3, v31 or v32" >&2; exit 2; }
-[ -z "$MODEL" ] && MODEL="v3"
+[ -z "$MODEL" ] && MODEL="v32"      # v3.2 (decoy class) for the Expo, 12-07
+HEF_NAME=""
 case "$MODEL" in
   "") MODEL_ENV="" ;;
-  v1|v2) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
-  v3) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
-  v31) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_1.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
-  v32) MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_2.hef VISION_MODEL_CLASSES=v32 VISION_REQUIRE_DETECTOR=1" ;;
+  v1|v2) HEF_NAME="f26_turkey_$MODEL.hef"; MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_$MODEL.hef" ;;
+  v3) HEF_NAME="f26_turkey_v3.hef"; MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
+  v31) HEF_NAME="f26_turkey_v3_1.hef"; MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_1.hef VISION_MODEL_CLASSES=v3 VISION_REQUIRE_DETECTOR=1" ;;
+  v32) HEF_NAME="f26_turkey_v3_2.hef"; MODEL_ENV="VISION_HEF_PATH=\$HOME/ME450/Sandbox/hef/f26_turkey_v3_2.hef VISION_MODEL_CLASSES=v32 VISION_REQUIRE_DETECTOR=1" ;;
   *) echo "ui-enable: unknown model '$MODEL' (use v1, v2, v3, v31 or v32)" >&2; exit 2 ;;
 esac
 
@@ -95,8 +99,8 @@ if [ -n "$RUNNING" ]; then
   echo "ALREADY $RUNNING"
   exit 0
 fi
-if [ -n "'"$MODEL"'" ] && [ ! -f ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef ]; then
-  echo "NOMODEL ~/ME450/Sandbox/hef/f26_turkey_'"$MODEL"'.hef"
+if [ -n "'"$HEF_NAME"'" ] && [ ! -f ~/ME450/Sandbox/hef/'"$HEF_NAME"' ]; then
+  echo "NOMODEL ~/ME450/Sandbox/hef/'"$HEF_NAME"'"
   exit 0
 fi
 if [ "'"$PROFILE"'" = "full" ]; then
