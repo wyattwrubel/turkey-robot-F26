@@ -703,6 +703,33 @@ def check_watchdog():
                   and 'id="planner-state"' in page)
 
 
+def check_speed_slider_sticks():
+    """12-08 (his call): the Speed Limit slider only moves when the operator moves it."""
+    from Robot import Robot
+    from Controls import PanelControls
+    import Zonemap  # noqa: F401  (import check)
+
+    async def run():
+        r = Robot()
+        drive, canine, macro, nav = _Rec(), _Rec(), _Rec(), _Rec()
+        c = PanelControls(r, drive, canine, macro, nav)
+        await c.handle_ui_message({"type": "speed_limit", "speed": 1.2})
+        r.set_planner_cap(0.0)       # Alert / E-stop
+        r.set_planner_cap(2.0)       # chase rush
+        await c.handle_ui_message({"type": "estop"})
+        return r.speed_limit
+    kept = asyncio.run(run())
+    check("speed slider: planner caps and E-stop don't change the operator's speed limit", kept == 1.2, str(kept))
+    ui = REPO / "UserInterface"
+    zm, dg = (ui / "Zonemap.py").read_text(), (ui / "Diagnostics.py").read_text()
+    js = (ui / "WebsitePresent" / "script.js").read_text()
+    check("speed slider: SpeedCap messages go to planner_cap, never set_speed",
+          "set_planner_cap" in zm and "set_planner_cap" in dg
+          and "self._robot.set_speed(" not in zm and "self._robot.set_speed(" not in dg)
+    check("speed slider: the page never copies speed_ms into the slider; it saves and re-sends its own",
+          "sl.value = m.speed_ms" not in js and "_resendSpeed()" in js and "localStorage.setItem" in js)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-sim", action="store_true", help="skip the live watchdog checks")
@@ -713,6 +740,7 @@ def main():
     check_camera_keepalive()
     check_lidar_view()
     check_wheel_sliders()
+    check_speed_slider_sticks()
     check_sites()
     check_sources()
     check_presentation_extras()

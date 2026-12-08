@@ -130,7 +130,7 @@ class PanelMap:
                 self._robot.set_target(cmd[0], cmd[1], cmd[2], nav_type="Orient")
 
         elif msg_id == "SpeedCap" and cmd.size >= 1:
-            self._robot.set_speed(float(cmd[0]))
+            self._robot.set_planner_cap(float(cmd[0]))   # not the slider (12-08)
 
     # ── On-connect sync ───────────────────────────────────────────────────────
 

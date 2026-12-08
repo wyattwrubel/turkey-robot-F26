@@ -122,7 +122,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   ws = new WebSocket(`${proto}://${location.host}/ws`)
 
-  ws.onopen    = ()  => { wsReady = true;  _startHeartbeat() }
+  ws.onopen    = ()  => { wsReady = true;  _startHeartbeat(); _resendSpeed() }
   ws.onclose   = ()  => { wsReady = false; _stopHeartbeat(); setTimeout(connect, 1000) }
   ws.onmessage = (e) => {
     try   { handle(JSON.parse(e.data)) }
@@ -210,15 +210,8 @@ function handle(m) {
       _syncSubCmdButtons(_activeSubCmd)
     }
 
-    // Speed slider
-    if (m.speed_ms != null) {
-      const sl = document.getElementById('spd-range')
-      if (sl && parseFloat(sl.value) !== m.speed_ms) {
-        sl.value = m.speed_ms; updateSliderBg(sl)
-        updateWheelRange()          // wheel sliders follow the robot's speed cap
-      }
-      set('spd-disp', m.speed_ms.toFixed(1))
-    }
+    // Speed slider: only the operator moves it (12-08, his call). The planner's speed caps
+    // (0 in Alert, chase speeds, E-stop) no longer overwrite it; see _restoreSpeed / onopen.
 
     // Pose button highlight
     if (m.active_pose !== undefined) {
@@ -650,8 +643,24 @@ function updateWheelRange() {
 // ═══════════════════════════════════════════════
 // SPEED CONTROL
 // ═══════════════════════════════════════════════
+// The slider keeps its value across mode switches, page reloads and robot restarts (12-08):
+// saved in this browser, and re-sent to the robot every time the page (re)connects.
+function _saveSpeed(v) { try { localStorage.setItem('turkeysquad.speedLimit', String(v)) } catch (e) {} }
+function _restoreSpeed() {
+  const el = document.getElementById('spd-range')
+  let v = NaN
+  try { v = parseFloat(localStorage.getItem('turkeysquad.speedLimit')) } catch (e) {}
+  if (el && isFinite(v)) el.value = Math.max(0, Math.min(2.5, v))
+  if (el) { updateSliderBg(el); set('spd-disp', parseFloat(el.value).toFixed(1)) }
+}
+function _resendSpeed() {
+  const el = document.getElementById('spd-range')
+  if (el) send({ type: 'speed_limit', speed: parseFloat(el.value) })
+}
+
 function onSpeedRange(el) {
   const v = parseFloat(el.value)
+  _saveSpeed(v)
   updateSliderBg(el)
   set('spd-disp', v.toFixed(1))
   send({ type: 'speed_limit', speed: v })
@@ -661,6 +670,7 @@ function onSpeedRange(el) {
 function setSpeed(v) {
   const el = document.getElementById('spd-range')
   el.value = v
+  _saveSpeed(v)
   updateSliderBg(el)
   set('spd-disp', v.toFixed(1))
   send({ type: 'speed_limit', speed: v })
@@ -974,7 +984,7 @@ buildWheels()
 updateWheelRange()
 _initLidarView()
 buildAudio()
-updateSliderBg(document.getElementById('spd-range'))
+_restoreSpeed()
 _applyModeUI()
 _initCamera()    // replaces the old _initCamWatchdog()
 connect()

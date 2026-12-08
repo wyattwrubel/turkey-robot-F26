@@ -45,7 +45,8 @@ class Robot:
 
         self.cmd_left    = 0.0
         self.cmd_right   = 0.0
-        self.speed_limit = 5
+        self.speed_limit = 0.0     # the operator's slider only (12-08); the page re-sends it on connect
+        self.planner_cap = None    # last SpeedCap from the planner / E-stop; never moves the slider
         self._estop      = False
 
         self.sys_state    = "Stop"
@@ -98,7 +99,12 @@ class Robot:
         self.cmd_left, self.cmd_right = left, right
 
     def set_speed(self, speed):
+        """The operator's Speed Limit slider. Only Controls (the page's speed_limit message) calls this."""
         self.speed_limit = speed
+
+    def set_planner_cap(self, speed):
+        """A SpeedCap from the planner or E-stop. Kept apart so it can't reset the slider (12-08)."""
+        self.planner_cap = speed
 
     def set_drivetrain_status(self, status: int) -> None:
         assert status in (0, 1, 2), f"drivetrain_status must be 0, 1, or 2 — got {status}"
