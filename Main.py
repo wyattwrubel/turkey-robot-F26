@@ -223,7 +223,14 @@ async def main(args):
 
     # Fix type until the F9P reports its own (fix / carrSoln): "sim" or the old puck's "gps".
     Fence = None
-    if Drivetrain:
+    # 12-08 (his call): no geofence on the real robot with simulated GPS. Indoors the position is
+    # wheel odometry on the outdoor lot map, so the fence stopped real chases after ~4 m and
+    # refused AUTO. The LiDAR guard and E-stop still apply. --gps real|rtk keeps it; so does the
+    # laptop sim profile (its position is the sim's own).
+    fence_off = args.profile == "full" and args.gps == "sim"
+    if fence_off and Drivetrain:
+        print("[MAIN] Geofence OFF: GPS is simulated (indoors); use --gps real|rtk to enforce it")
+    if Drivetrain and not fence_off:
         Fence = Geofence(Geofence_pub, fix={"real": "gps", "rtk": "none"}.get(args.gps, "sim")
                          if p["sensors"] else "sim")
         if Navigation:

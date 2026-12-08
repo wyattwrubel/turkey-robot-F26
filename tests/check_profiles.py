@@ -74,7 +74,8 @@ EXPECTED = {   # module -> flags it must be built with; absent = must not be bui
                "MotorDriver": {"Simulated": False}, "TrajectoryTracker": {},
                "StatePlannerReceiver": {"gps_real": False}, "PositioningDriver": {"Simulation": True},
                # W1: full defaults to the real IMU (gyro-only); Main.py falls back to wheels if absent
-               "IMUDriver": {"Simulation": False}, "Geofence": {"fix": "sim"}, "CDSControlServer": {}},
+               # 12-08: no Geofence with --gps sim on the real robot (indoor odometry tripped it)
+               "IMUDriver": {"Simulation": False}, "CDSControlServer": {}},
     "vision": {"VisionObject": {"Simulated": False}, "CDSControlServer": {}},
     "deter":  {"VisionObject": {"Simulated": False}, "CanineDriver": {"Simulated": False},
                "StatePlannerReceiver": {"deter_mode": True}, "CDSControlServer": {}},
