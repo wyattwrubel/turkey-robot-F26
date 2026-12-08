@@ -157,7 +157,9 @@ class StatePlannerReceiver:
     # (robot holds position).  Speed is restored as soon as the turkey moves
     # back beyond this distance.
     # Keep equal to MovementExecutor.CHASE_MIN_DIST (one hold distance, C7).
-    CHASE_STOP_DIST_M        = 4.0    # metres
+    # 12-08 (his call): stop 1 m from the FRONT of the robot. Distance is measured from the camera
+    # lens, 0.146 m behind the front, so 1.0 + 0.146 ~= 1.15 (was 4.0).
+    CHASE_STOP_DIST_M        = 1.15   # metres
 
     # F8 combos (X3): each chase picks approach x speed profile x opening pose x
     # sound from Combos.COMBOS. False = W26's chase with CHASE_APPROACH below.
