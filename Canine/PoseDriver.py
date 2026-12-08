@@ -42,15 +42,29 @@ class PoseDriver():
         else:
             print(f"PoseDriver: Invalid 'Type' in {data}") 
 
+    def ServoLink(self):
+        """None when every servo is simulated, else whether the servo board answers (12-08)."""
+        if all(sc.servo.Simulated for sc in self.servos.values()):
+            return None
+        return SD.link_up()
+
+    async def Link_Runner(self):
+        """Keeps the servo board connected for the whole run: reconnects after a drop (12-08)."""
+        if self.ServoLink() is not None:
+            await SD.link_watch()
+
     async def MotorPositions_Runner(self):
 
         while True:
-            # Broadcasts Angle Positions at 10 HZ
+            # Broadcasts Angle Positions at 10 HZ. "Link" (12-08) drives the UI's SERVOS light:
+            # None = simulated, True = board answering, False = lost and reconnecting.
+            link = self.ServoLink()
             for name, servo in self.servos.items():
                 await self.ServoAnglePublisher.publish({
                     "Name": name,
                     "Angle": servo.servo.Current_Angle,
-                })            
+                    "Link": link,
+                })
             await asyncio.sleep(0.1)
 
     async def _Process_ServoCommands(self, data):

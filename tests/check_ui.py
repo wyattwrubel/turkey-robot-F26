@@ -190,6 +190,17 @@ def check_sources():
     r.set_sources({"servos": "missing"})
     check("servo board fallback is reported as 'missing' (shown red), not 'sim'",
           r.to_state_msg()["sources"]["servos"]["mode"] == "missing")
+    # 12-08: the SERVOS light follows the board link live (ServoDriver reconnects mid-run)
+    from Diagnostics import PanelDiagnostics
+    rl = Robot()
+    rl.set_sources({"servos": "real"})
+    dg = PanelDiagnostics(rl)
+    modes = []
+    for link in (False, True, None):
+        asyncio.run(dg.CanineAngle_Receiver({"Name": "Head", "Angle": 0.0, "Link": link}))
+        modes.append(rl.sources["servos"])
+    check("SERVOS light follows the board link: lost -> red ('missing'), back -> green ('real')",
+          modes == ["missing", "real", "real"], str(modes))
     for site in SITES:
         page = (REPO / "UserInterface" / site / "index.html").read_text()
         js = (REPO / "UserInterface" / site / "script.js").read_text()
@@ -360,13 +371,14 @@ def check_servo_board_writes():
     class FakeKit:
         def __init__(self, channels, i2c):
             self.servo = [FakeServo(c) for c in range(channels)]
+            self._pca = types.SimpleNamespace(mode1_reg=0x20, prescale_reg=0x79)   # 12-08 link check
     fakes = {"board": types.SimpleNamespace(SCL=3, SDA=2),
              "busio": types.SimpleNamespace(I2C=lambda scl, sda: object()),
              "adafruit_servokit": types.SimpleNamespace(ServoKit=FakeKit)}
     saved = {k: sys.modules.get(k) for k in fakes}
-    saved_kit = SD._kit
+    saved_kit = (SD._kit, SD._servos, SD._lost, SD._bus)
     sys.modules.update(fakes)
-    SD._kit = None
+    SD._kit, SD._servos, SD._lost, SD._bus = None, [], None, None
 
     class Pub:
         async def publish(self, *_a, **_k):
@@ -399,7 +411,7 @@ def check_servo_board_writes():
             dog = CanineDriver(Pub(), Pub(), Simulated=False)
             asyncio.run(drive(dog))
     finally:
-        SD._kit = saved_kit
+        SD._kit, SD._servos, SD._lost, SD._bus = saved_kit
         for k, v in saved.items():
             if v is None:
                 sys.modules.pop(k, None)

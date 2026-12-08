@@ -145,8 +145,8 @@ def check_canine_fallback():
     def no_board():
         raise BlockingIOError(11, "Resource temporarily unavailable")
 
-    orig_get, orig_kit = SD._get_kit, SD._kit
-    SD._get_kit, SD._kit = no_board, None
+    orig = (SD._get_kit, SD._kit, SD._servos, SD._lost)
+    SD._get_kit, SD._kit, SD._servos, SD._lost = no_board, None, [], None
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
@@ -155,20 +155,26 @@ def check_canine_fallback():
         dog = None
         out.write(f"raised {type(e).__name__}: {e}")
     finally:
-        SD._get_kit, SD._kit = orig_get, orig_kit
+        SD._get_kit, SD._kit = orig[0], orig[1]
+    text = out.getvalue()
     sims = [sc.servo.Simulated for sc in dog.PoseDriver.servos.values()] if dog else []
-    check("servo board not answering: Main.py falls back to simulated servos, no crash",
-          dog is not None and len(sims) == 5 and all(sims) and "Servo board not answering" in out.getvalue(),
-          out.getvalue().strip()[:90])
-    check("the fallback keeps the audio driver (the bark doesn't need the board)",
+    # 12-08: no more simulated-for-the-whole-run; the servos stay real and wait for the board
+    check("servo board not answering at startup: no crash, servos stay real and wait for it",
+          dog is not None and len(sims) == 5 and not any(sims) and "Servo board not answering" in text,
+          text.strip()[:90])
+    check("board missing at startup is reported once, not once per servo",
+          text.count("Servo board not answering") == 1, f"{text.count('Servo board not answering')}x")
+    check("the waiting dog keeps the audio driver (the bark doesn't need the board)",
           dog is not None and hasattr(dog, "Audio") and "BarkShort" in dog.Audio.sounds)
-    check("SERVOS dot after a fallback: 'missing' (red), not a calm 'sim'",
+    check("SERVOS dot while the board is missing: 'missing' (red), not a calm 'sim'",
           dog is not None and Main.servo_mode(dog, "real") == "missing")
     sim_dog = Main.make_canine(Pub(), Pub(), "sim")
     check("SERVOS dot: 'sim' for the sim profile, 'off' with no dog",
           Main.servo_mode(sim_dog, "sim") == "sim" and Main.servo_mode(None, None) == "off")
     sim_dog.PoseDriver.servos["Head"].servo.Simulated = False     # stand-in for a board that answered
+    SD._kit = object()
     check("SERVOS dot: 'real' when the board drives the servos", Main.servo_mode(sim_dog, "real") == "real")
+    SD._kit, SD._servos, SD._lost = orig[1], orig[2], orig[3]
 
 
 # ── 5. Servo I2C retries: a transfer that fails after the bus idles is repeated ──
@@ -180,6 +186,7 @@ def check_servo_retry():
     SD = sys.modules["ServoDriver"]
     orig = (SD.I2C_RETRY_S, SD._kit, SD._get_kit)
     SD.I2C_RETRY_S = 0
+    SD._servos, SD._lost, SD._bus = [], None, None
     try:
         calls = []
         def flaky(n_fail, exc=OSError):
@@ -231,6 +238,7 @@ def check_servo_retry():
                 if len(kit_tries) <= 2:
                     raise ValueError("No I2C device at address: 0x40")
                 self.servo = [FakeServo() for _ in range(channels)]
+                self._pca = types.SimpleNamespace(mode1_reg=0x20, prescale_reg=0x79)
 
         fakes = {"board": types.SimpleNamespace(SCL=3, SDA=2),
                  "busio": types.SimpleNamespace(I2C=lambda scl, sda: object()),
@@ -261,6 +269,143 @@ def check_servo_retry():
               w[-1] is None, f"writes {w}")
     finally:
         SD.I2C_RETRY_S, SD._kit, SD._get_kit = orig
+        SD._servos, SD._lost, SD._bus = [], None, None
+
+
+# ── 5b. Servo board drops mid-run: it reconnects and the servos go back (12-08) ──
+def check_servo_reconnect():
+    """12-08 (his ask): the board dropped off I2C four times when a header jumper shifted, and the
+    servos stayed dead until Main.py restarted. Now link_watch reconnects it mid-run."""
+    import contextlib, io, types
+    import Main  # noqa: F401  (puts Canine/ on the path the way Main.py does)
+    SD = sys.modules["ServoDriver"]
+    import ServoController as SC
+    orig = (SD.I2C_RETRY_S, SD._kit, SD._get_kit, SD._servos, SD._lost, SD._bus, SD._prescale)
+    SD.I2C_RETRY_S = 0
+    SD._kit, SD._servos, SD._lost, SD._bus = None, [], None, None
+    board = {"present": False, "mode1": 0x20, "prescale": 0x79, "builds": 0}
+
+    def io_err():
+        return OSError(121, "Remote I/O error")
+
+    class FakePCA:
+        @property
+        def mode1_reg(self):
+            if not board["present"]:
+                raise io_err()
+            return board["mode1"]
+        @property
+        def prescale_reg(self):
+            if not board["present"]:
+                raise io_err()
+            return board["prescale"]
+
+    class FakeServo:
+        def __init__(self):
+            self.writes = []
+        def set_pulse_width_range(self, lo, hi):
+            if not board["present"]:
+                raise io_err()
+        @property
+        def angle(self):
+            return self.writes[-1] if self.writes else None
+        @angle.setter
+        def angle(self, v):
+            if not board["present"]:
+                raise io_err()
+            self.writes.append(v)
+
+    kits = []
+    class FakeKit:
+        def __init__(self, channels, i2c):
+            if not board["present"]:
+                raise ValueError("No I2C device at address: 0x40")
+            board["builds"] += 1
+            board["mode1"], board["prescale"] = 0x20, 0x79      # ServoKit resets and sets 50 Hz
+            self.servo = [FakeServo() for _ in range(channels)]
+            self._pca = FakePCA()
+            kits.append(self)
+
+    fakes = {"board": types.SimpleNamespace(SCL=3, SDA=2),
+             "busio": types.SimpleNamespace(I2C=lambda scl, sda: object()),
+             "adafruit_servokit": types.SimpleNamespace(ServoKit=FakeKit)}
+    saved = {k: sys.modules.get(k) for k in fakes}
+    sys.modules.update(fakes)
+    SD._get_kit = orig[2]
+    kit_angle = lambda a: a + -18 + 135        # RearRight: offset -18, not flipped, leg min -135
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            # 1. board missing at startup: servos stay real, waiting
+            rr = SD.Servo("RearRight", "Leg", 3, -18, False, Simulated=False)
+            hd = SD.Servo("Head", "Head", 4, -6, True, Simulated=False)
+            start_ok = not SD.link_up() and not rr.Simulated
+            rr.SetAngle(10)                                         # a command while it's missing
+            SD.check_link()                                         # still missing: no new print
+            n_lost_1 = out.getvalue().count("not answering")
+            # 2. board plugged in: the next tick connects it and sends the last angle
+            board["present"] = True
+            SD.check_link()
+            up_1 = SD.link_up() and kits[-1].servo[3].writes[-1:] == [kit_angle(10)]
+            # 3. drop mid-run: a write fails, nothing raises, the target is kept
+            board["present"] = False
+            raised = False
+            try:
+                rr.SetAngle(20)
+            except Exception:                                       # noqa: BLE001
+                raised = True
+            down = not SD.link_up() and rr.Current_Angle == 20
+            SD.check_link()
+            n_lost_2 = out.getvalue().count("not answering")
+            # 4. back: reconnect sends 20, not the stale 10
+            board["present"] = True
+            SD.check_link()
+            up_2 = SD.link_up() and kits[-1].servo[3].writes[-1:] == [kit_angle(20)]
+            head_back = kits[-1].servo[4].writes != []
+            # 5. board lost power for a moment: answers, but asleep with the default prescale
+            builds = board["builds"]
+            board["mode1"], board["prescale"] = 0x11, 0x1E
+            SD.check_link()
+            revived = board["builds"] == builds + 1 and board["mode1"] == 0x20 and SD.link_up() \
+                and kits[-1].servo[3].writes[-1:] == [kit_angle(20)]
+            # 6. a healthy tick changes nothing
+            builds = board["builds"]
+            SD.check_link()
+            quiet = board["builds"] == builds
+            # 7. an Oscillate task survives a drop (before 12-08 the first failed write killed it)
+            async def osc():
+                sc = SC.ServoController.__new__(SC.ServoController)
+                sc.servo, sc.Verbose, sc._task = rr, False, None
+                await sc.servo_control_receiver("Oscillate", -10, 10, 0.4)
+                await asyncio.sleep(0.15)
+                board["present"] = False
+                await asyncio.sleep(0.15)
+                alive = not sc._task.done()
+                sc._task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sc._task
+                return alive
+            osc_alive = asyncio.run(osc())
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        (SD.I2C_RETRY_S, SD._kit, SD._get_kit, SD._servos, SD._lost, SD._bus, SD._prescale) = orig
+    text = out.getvalue()
+    check("reconnect: board missing at startup leaves the servos real and waiting", start_ok)
+    check("reconnect: a missing board is reported once, not every retry", n_lost_1 == 1, f"{n_lost_1}x")
+    check("reconnect: board plugged in mid-run connects on the next tick, last angle sent",
+          up_1, text.strip()[-80:])
+    check("reconnect: a drop mid-run raises nothing and keeps the new target", not raised and down)
+    check("reconnect: the drop is reported once", n_lost_2 == 2, f"{n_lost_2}x total")
+    check("reconnect: board back, every servo resent its LATEST angle (20, not 10)",
+          up_2 and head_back and "Servo board back: 2 servos" in text)
+    check("reconnect: a board that reset itself (asleep, default prescale) is set up again",
+          revived and "reset itself" in text)
+    check("reconnect: a healthy check doesn't rebuild the board", quiet)
+    check("reconnect: an Oscillate task keeps running through a drop", osc_alive)
 
 
 # ── 6. Camera drops off USB: the camera loop reopens it and frames resume ─────
@@ -322,6 +467,7 @@ if __name__ == "__main__":
     check_profiles()
     check_canine_fallback()
     check_servo_retry()
+    check_servo_reconnect()
     check_camera_reopen()
     check_sim(a.sim)
     print(f"\n{'ALL PASS' if not FAILS else f'{FAILS} FAILED'}")

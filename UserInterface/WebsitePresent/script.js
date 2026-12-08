@@ -447,7 +447,7 @@ function applySources(sources) {
     } else if (s.mode === 'off') {
       cls = 'dot off'; tip = `${label}: not running in this profile`
     } else if (s.mode === 'missing') {
-      cls = 'dot err'; tip = `${label}: hardware didn't answer at startup, running SIMULATED (sliders move nothing)`
+      cls = 'dot err'; tip = `${label}: hardware not answering, so nothing moves; reconnecting on its own (servos: every 1 s)`
     } else if (s.mode === 'sim' && !fresh && s.present === true) {
       // 12-07 (his ask): the GPS puck plugged in and talking shows green, though the robot runs
       // GPS simulated (the 3 m puck can't meet the planner's RTK-fix rule; no RTK before the Expo)

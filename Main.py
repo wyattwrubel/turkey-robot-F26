@@ -128,17 +128,19 @@ def servo_mode(canine, wanted):
     except (AttributeError, TypeError):      # a stand-in dog (tests): trust the profile
         return wanted if wanted in ("real", "sim") else "off"
     if any(not sc.servo.Simulated for sc in servos):
-        return "real"
+        # 12-08: real servos wait for a missing board (reconnect), so "missing" until it answers
+        return "real" if canine.PoseDriver.ServoLink() else "missing"
     return "missing" if wanted == "real" else "sim"
 
 
 def make_canine(servo_pub, canine_pub, mode):
     """
-    The dog driver (servos + audio). mode "real" needs the servo board (PCA9685) to answer on
-    I2C at startup. If it doesn't (a loose SCL/SDA wire, the board unpowered), keep going with
-    simulated servos instead of crashing: detection, the planner, the bark and the UI still run,
-    and the UI still shows the commanded angles. Audio never needs the board. (11-17: a loose SCL
-    wire made Main.py --profile deter crash at startup.)
+    The dog driver (servos + audio). mode "real": if the servo board (PCA9685) doesn't answer at
+    startup (a loose SCL/SDA wire, the board unpowered), the servos stay real and wait for it;
+    ServoDriver.link_watch connects them the moment it answers, and reconnects after any drop
+    mid-run (12-08). Before 12-08 a missing board meant simulated servos for the whole run.
+    The fallback below is only for a failure outside the board itself (11-17: a loose SCL wire
+    made Main.py --profile deter crash at startup). Audio never needs the board.
     """
     if mode == "real":
         try:
@@ -367,7 +369,8 @@ async def main(args):
     if Drivetrain:
         tasks.append(Drivetrain.DriveTrainDriver_Runner())
     if Canine:
-        tasks += [Canine.PoseDriver.MotorPositions_Runner(), Canine.Audio._monitor()]
+        tasks += [Canine.PoseDriver.MotorPositions_Runner(), Canine.Audio._monitor(),
+                  Canine.PoseDriver.Link_Runner()]   # 12-08: servo board reconnects mid-run
     if p["vision"] == "fake":
         tasks.append(Vision.VisionRunner())
     if p["sensors"]:

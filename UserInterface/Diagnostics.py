@@ -53,9 +53,14 @@ class PanelDiagnostics:
         Name = data.get("Name", "")
         Angle = data.get("Angle", "")
 
-        if Name is not None and Angle is not None: 
+        if Name is not None and Angle is not None:
             self._robot.set_servo(Name, Angle)
             self._robot.mark_seen("servos")
+            # 12-08: real servos report the board link live, so the SERVOS light goes red on a
+            # drop and green again when ServoDriver reconnects (None = simulated: leave it)
+            link = data.get("Link")
+            if link is not None:
+                self._robot.set_sources({"servos": "real" if link else "missing"})
         else:
             print(f"[UI CanineAngle_Receiver] Invalid Data '{data}'")   
 

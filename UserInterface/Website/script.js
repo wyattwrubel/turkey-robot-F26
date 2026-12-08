@@ -337,7 +337,7 @@ function applySources(sources) {
     } else if (s.mode === 'off') {
       cls = 'dot off'; tip = `${label}: not running in this profile`
     } else if (s.mode === 'missing') {
-      cls = 'dot err'; tip = `${label}: hardware didn't answer at startup, running SIMULATED (sliders move nothing)`
+      cls = 'dot err'; tip = `${label}: hardware not answering, so nothing moves; reconnecting on its own (servos: every 1 s)`
     } else if (s.mode === 'sim' && !fresh) {
       cls = 'dot off'; tip = `${label}: simulated, sends no data`
     } else if (!fresh) {
