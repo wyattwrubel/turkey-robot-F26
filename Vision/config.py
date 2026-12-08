@@ -35,7 +35,9 @@ HFOV_DEG = _env("HFOV_DEG", 66.2, float)
 # teammate mounted it turned a little). Added to every bearing, so turkey/person bearings and the
 # head's aim are relative to the robot, not the lens. Measure it with bench/bearing_doe.py
 # --frame robot (its analyze step prints the value to set). Override with VISION_CAMERA_YAW_DEG.
-CAMERA_YAW_DEG = _env("CAMERA_YAW_DEG", 0.0, float)
+# Measured 12-07 ~23:59 (decoy straight ahead at 1.5 m and 3 m from the lens read +7 deg at both):
+# the camera is aimed ~7 deg RIGHT. UI rounds to whole degrees, so +-0.5.
+CAMERA_YAW_DEG = _env("CAMERA_YAW_DEG", -7.0, float)
 
 # Checkerboard calibration (fx, fy, cx, cy, dist) written by bench/camera_char.py.
 # If the file doesn't exist, geometry falls back to a pinhole model from HFOV_DEG.
@@ -163,4 +165,8 @@ TRACK_DROP_MISSES = 5    # forget a track after this many frames without a match
 SHOW_CANDIDATES = bool(_env("SHOW_CANDIDATES", 1, int))
 
 # ── Camera-only range (fallback until the LiDAR gives range along the bearing) ─
-TURKEY_HEIGHT_M = 0.75   # assumed standing height of a wild turkey (0.6 to 0.9 m)
+# Height the range math assumes for every confirmed "turkey". Set to the DECOY for the Expo (12-07):
+# with 0.75 the 1 ft decoy read 2.0x too far (3.0 m at 1.5 m, 6.2 m at 3.0 m from the lens); 0.37 m
+# is the effective height those two readings give (the box isn't exactly floor-to-head). Distance
+# is from the LENS (0.146 m behind the robot's front). A real wild turkey: VISION_TURKEY_HEIGHT_M=0.75.
+TURKEY_HEIGHT_M = _env("TURKEY_HEIGHT_M", 0.37, float)

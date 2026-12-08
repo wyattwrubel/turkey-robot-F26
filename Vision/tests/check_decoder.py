@@ -113,8 +113,8 @@ import math  # noqa: E402
 from Vision.Geometry import CameraModel  # noqa: E402
 _cm0 = CameraModel(640, 480, hfov_deg=66.2, calib_path="/nonexistent", yaw_deg=0.0)
 _cm3 = CameraModel(640, 480, hfov_deg=66.2, calib_path="/nonexistent", yaw_deg=3.0)
-check("camera yaw: 0 by default; image centre = 0 deg; a camera aimed 3 deg left adds +3 deg",
-      config.CAMERA_YAW_DEG == 0.0 and abs(_cm0.bearing(320)) < 1e-12
+check("camera yaw: -7 by default (measured 12-07); image centre = 0 deg; a camera aimed 3 deg left adds +3 deg",
+      config.CAMERA_YAW_DEG == -7.0 and abs(_cm0.bearing(320)) < 1e-12
       and abs(math.degrees(_cm3.bearing(320)) - 3.0) < 1e-9
       and abs(math.degrees(_cm3.bearing(100) - _cm0.bearing(100)) - 3.0) < 1e-9)
 check("camera yaw: locate() puts the turkey's side offset in the robot frame",
