@@ -169,4 +169,6 @@ SHOW_CANDIDATES = bool(_env("SHOW_CANDIDATES", 1, int))
 # with 0.75 the 1 ft decoy read 2.0x too far (3.0 m at 1.5 m, 6.2 m at 3.0 m from the lens); 0.37 m
 # is the effective height those two readings give (the box isn't exactly floor-to-head). Distance
 # is from the LENS (0.146 m behind the robot's front). A real wild turkey: VISION_TURKEY_HEIGHT_M=0.75.
-TURKEY_HEIGHT_M = _env("TURKEY_HEIGHT_M", 0.37, float)
+TURKEY_HEIGHT_M = _env("TURKEY_HEIGHT_M", 0.36, float)   # 12-08: 3-point mean 0.363 (0.375, 0.363, 0.352)
+# Camera lens to the robot's front bumper (his tape, 12-07: 5.75 in). The UI distance subtracts it.
+CAMERA_SETBACK_M = _env("CAMERA_SETBACK_M", 0.146, float)

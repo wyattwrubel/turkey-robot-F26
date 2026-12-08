@@ -56,4 +56,10 @@ class ProximityGuard:
             self.state = "clear"
         if not forward or spinning:
             return v
+        if 0.0 < f < 1.0:
+            # Crawl floor (12-08): keep the faster wheel at CRAWL_M_S (if asked for at least that),
+            # ratio kept so steering is unchanged, so the drive's 0.5 m/s dead zone can't stop it.
+            top = float(np.max(np.abs(v)))
+            if top > 0.0:
+                f = min(1.0, max(f, min(cfg.CRAWL_M_S, top) / top))
         return v * f

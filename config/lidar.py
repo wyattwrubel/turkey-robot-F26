@@ -45,6 +45,10 @@ CORRIDOR_MARGIN_M = _env("CORRIDOR_MARGIN_M", 0.15)  # added to the half width e
 STOP_M  = _env("STOP_M", 0.5)    # anything in the corridor this close to the front: no forward motion
                                  # (1.0 until 12-07, his call: 1 m held the wheels on the bench/Expo floor)
 SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M
+# The slow zone never scales a forward command below this (m/s, the faster wheel). The drive sends
+# duty 0 when both sides are under 0.5 m/s (DCMotorDriver.ol_zero_threshold), so without a floor
+# the slow-down became a stop: 12-08 the chase stopped 1.47 m from the decoy, short of its 1 m hold.
+CRAWL_M_S = _env("CRAWL_M_S", 0.6)
 STALE_S = _env("STALE_S", 0.5)   # no scan for this long while the LiDAR is on: no forward motion
 
 # ── Dropouts (12-07: the Hokuyo fell off USB 6 times in 4 min and took Main.py down) ──────────

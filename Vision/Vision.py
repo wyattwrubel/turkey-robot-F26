@@ -491,7 +491,8 @@ class VisionObject:
             x_cam, y_cam, bearing, range_m = cam.locate(tr.box)
             turkey_local.append([x_cam, y_cam, bearing])
             confidence.append(round(tr.conf, 3))
-            ranges.append(round(float(range_m), 2))   # UI "Turkey Distance" card (12-07)
+            # UI "Turkey Distance" card: from the robot's FRONT (12-08), not the lens
+            ranges.append(round(max(float(range_m) - vcfg.CAMERA_SETBACK_M, 0.0), 2))
             overlay.append({"class_name": "turkey", "confidence": tr.conf, "bbox": list(tr.box)})
         human_local = []
         for d in humans:
