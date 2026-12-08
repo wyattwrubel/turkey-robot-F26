@@ -233,5 +233,12 @@ check("hardware: only front-left gets a velocity command (35); the rest get duty
       [f.log[-1][0] for f in fakes] == [35, 32, 32, 32], str([f.log[-1][0] for f in fakes]))
 md.close()
 
+# Turning in place (12-07): a 1.0 m/s pivot tripped the 30 A latch on the floor; pivots cap at 0.5 m/s.
+from Navigation import MovementExecutor as ME  # noqa: E402
+_src = inspect.getsource(ME)
+check("pivot (turn in place) top speed is 0.5 m/s and the P output is capped by it",
+      ME.PIVOT_MAX_SPEED == 0.5 and ME.PIVOT_MIN_SPEED < ME.PIVOT_MAX_SPEED
+      and "spd      = min(max(raw_spd, PIVOT_MIN_SPEED), PIVOT_MAX_SPEED)" in _src)
+
 print("\nALL PASS" if FAILS == 0 else f"\n{FAILS} check(s) FAILED")
 sys.exit(1 if FAILS else 0)

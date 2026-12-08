@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 import numpy as np
 from collections import deque
@@ -50,6 +51,12 @@ PIVOT_KP               =  8.0
 # Minimum wheel speed during a pivot so small residual errors still overcome
 # drivetrain stiction.  Applied after the P formula, before v_max clipping.
 PIVOT_MIN_SPEED        =  0.3   # m/s — tune to your drivetrain's stall threshold
+
+# Top wheel speed while turning in place (every Orient: Scan's 360, Alert's rotations, face-the-bird).
+# 12-07: a 1.0 m/s pivot on the tile floor scrubbed all four tires, rear-right hit 30.5 A and
+# tripped the S2 over-current latch within a second. His call: pivots at 0.5 m/s.
+# Env PIVOT_MAX_SPEED overrides it.
+PIVOT_MAX_SPEED        = float(os.environ.get("PIVOT_MAX_SPEED", 0.5))   # m/s
 
 PIVOT_ALIGN_SEGMENTS   =  3     # leading path segments used for pre-move heading
 
@@ -806,7 +813,7 @@ class MPC_loop:
                 # Apply a minimum speed floor so stiction doesn't stall small errors.
                 omega    = PIVOT_KP * err
                 raw_spd  = abs(omega) * L / 2
-                spd      = max(raw_spd, PIVOT_MIN_SPEED)
+                spd      = min(max(raw_spd, PIVOT_MIN_SPEED), PIVOT_MAX_SPEED)
                 sign     = 1.0 if omega >= 0 else -1.0
                 u = np.array([
                     np.clip(-sign * spd, self._v_min, self._v_max),
