@@ -87,6 +87,7 @@ from __future__ import annotations   # lets "X | None" hints run on a laptop's P
 
 import asyncio
 import math
+import random
 import numpy as np
 from enum import Enum, auto
 
@@ -163,10 +164,18 @@ class StatePlannerReceiver:
     # 12-07 (his call, building it step by step): combos off and a straight-line chase, no zig-zag.
     CHASE_RANDOM_COMBOS      = False
     # Chase approach shape (X2) when combos are off: "zigzag" (ZigZag.py) or "straight" (W26).
-    CHASE_APPROACH           = "straight"
+    CHASE_APPROACH           = "zigzag"   # map-free weave (12-07); "straight" = drive straight at it
     # Map-free straight chase (12-07): drive at the bird by its camera bearing, no A*/MPC.
     CHASE_DIRECT_SPEED       = 1.0    # m/s, outer wheel; the speed cap and UI limit still apply
     CHASE_STEER_GAIN         = 1.0    # per radian of bearing; never reverses a side (no pivot)
+    # Map-free zig-zag (12-07): hold the bird WEAVE_OFFSET deg to one side of the camera for one
+    # leg, then the other side; straight for the last WEAVE_FINAL_M beyond the hold distance.
+    WEAVE_OFFSET_DEG         = (12.0, 20.0)   # random per leg; camera half-FOV is 33 deg
+    WEAVE_LEG_S              = (1.2, 2.0)     # random leg length, seconds
+    WEAVE_GUARD_DEG          = 28.0   # bird this far off-centre: switch sides now (keep it in view)
+    WEAVE_FINAL_M            = 2.0    # straight once within hold + this
+    WEAVE_STEER_GAIN         = 1.5    # per radian; stronger than straight so the legs swing
+    CHASE_ALIGN_ENABLED      = False  # W26 face-the-bird turn in place: off (trips over-current)
     ZIGZAG_TICK_S            = 0.1    # seconds — leg-switch check interval
     ZIGZAG_SWITCH_EARLY_M    = 0.3    # metres — start the next leg this far before the vertex
     ZIGZAG_BEARING_GUARD_DEG = 10.0   # end a leg early if the bird gets this close to the FOV edge
@@ -654,6 +663,7 @@ class StatePlannerReceiver:
 
         # Zig-zag approach state for this chase (used when approach == "zigzag").
         self._zigzag.reset()
+        self._weave = None
         zz = {"leg": None, "target": None, "turkey_ref": None, "t_leg": 0.0,
               "final": False, "t_final": 0.0}
 
@@ -718,7 +728,7 @@ class StatePlannerReceiver:
 
                     # ── Face the bird near the end (zig-zag only) ────────────
                     bearing = self._bearing_of_turkey_at(turkey_pos)
-                    if (approach == "zigzag" and bearing is not None
+                    if (self.CHASE_ALIGN_ENABLED and approach == "zigzag" and bearing is not None
                             and dist_to_turkey < self.CHASE_ALIGN_DIST_M):
                         off_deg = abs(math.degrees(bearing))
                         if off_deg < self.CHASE_ALIGN_REARM_DEG:
@@ -760,8 +770,9 @@ class StatePlannerReceiver:
                         too_close = False
 
                     if approach == "zigzag":
-                        await self._zigzag_step(zz, turkey_pos, now)
-                        await asyncio.sleep(self.ZIGZAG_TICK_S)
+                        await self._direct_chase_step(
+                            self._weave_target(now, dist_to_turkey), self.WEAVE_STEER_GAIN)
+                        await asyncio.sleep(self.CHASE_NAV_RATE_S)
                     else:
                         await self._direct_chase_step()
                         await asyncio.sleep(self.CHASE_NAV_RATE_S)
@@ -909,15 +920,42 @@ class StatePlannerReceiver:
     # Navigation helpers
     # ------------------------------------------------------------------
 
-    async def _direct_chase_step(self) -> None:
-        """One tick of the map-free straight chase (12-07): both sides forward, the side away
-        from the bird a little faster, by the nearest turkey's camera bearing (+ = left)."""
+    def _weave_target(self, now: float, dist: float) -> float:
+        """Map-free zig-zag (12-07): the bearing (rad, + = left) to hold the bird at. One leg
+        holds it to one side for a random time, then the other side; 0 near the end."""
+        if dist < self.CHASE_STOP_DIST_M + self.WEAVE_FINAL_M:
+            return 0.0
+        w = getattr(self, "_weave", None)
+        bearing = self._nearest_bearing()
+        new_leg = (w is None or now >= w["t_end"]
+                   or abs(math.degrees(bearing)) > self.WEAVE_GUARD_DEG)
+        if new_leg:
+            side = random.choice((-1, 1)) if w is None else -w["side"]
+            w = {"side": side, "offset": math.radians(random.uniform(*self.WEAVE_OFFSET_DEG)),
+                 "t_end": now + random.uniform(*self.WEAVE_LEG_S)}
+            self._weave = w
+            self._dbg(f"[Weave] leg: bird {math.degrees(w['offset']):.0f} deg "
+                      f"{'left' if side > 0 else 'right'} for {w['t_end'] - now:.1f} s")
+        # Holding the bird to the LEFT of the camera means the robot is heading right of it.
+        return w["side"] * w["offset"]
+
+    def _nearest_bearing(self) -> float:
+        if not self.Turkeys:
+            return 0.0
+        robot_pos = np.array(self.Current_RobotPose[:2])
+        t = min(self.Turkeys, key=lambda t: np.linalg.norm(np.array(t[:2]) - robot_pos))
+        return float(t[2]) if len(t) > 2 else 0.0
+
+    async def _direct_chase_step(self, target_bearing: float = 0.0, gain: float | None = None) -> None:
+        """One tick of the map-free chase (12-07): both sides forward, steering so the nearest
+        turkey's camera bearing (+ = left) goes to target_bearing (0 = straight at it)."""
         if not self.Turkeys:
             return
         robot_pos = np.array(self.Current_RobotPose[:2])
         t = min(self.Turkeys, key=lambda t: np.linalg.norm(np.array(t[:2]) - robot_pos))
         bearing = float(t[2]) if len(t) > 2 else 0.0
-        d = float(np.clip(self.CHASE_STEER_GAIN * bearing, -1.0, 1.0))
+        g = self.CHASE_STEER_GAIN if gain is None else gain
+        d = float(np.clip(g * (bearing - target_bearing), -1.0, 1.0))
         v_l, v_r = 1.0 - d, 1.0 + d
         k = self.CHASE_DIRECT_SPEED / max(v_l, v_r)
         await self.MotionCommand_Publisher.publish({"Id": "Drive", "Cmd": [v_l * k, v_r * k]})
