@@ -4,7 +4,7 @@ LiDAR settings (Hokuyo UTM-30LX on USB). One place for every number the LiDAR co
 Robot frame: x forward, y left, origin at the robot's centre, metres. Bearing + = left (same as
 the camera, contract C2). The MEASURE values are placeholders until someone measures them on the
 robot with a tape: they set where the robot's own body is (so the LiDAR doesn't see the wheels as
-obstacles) and where "the front of the robot" is for the 1 m stop.
+obstacles) and where "the front of the robot" is for the 0.5 m stop.
 """
 
 import os
@@ -42,7 +42,8 @@ SELF_MARGIN_M      = 0.05   # points this close outside the body box count as th
 
 # ── Obstacle guard (S1: 0 collisions, >= 1 m clearance) ──────────────────────
 CORRIDOR_MARGIN_M = _env("CORRIDOR_MARGIN_M", 0.15)  # added to the half width each side
-STOP_M  = _env("STOP_M", 1.0)    # anything in the corridor this close to the front: no forward motion
+STOP_M  = _env("STOP_M", 0.5)    # anything in the corridor this close to the front: no forward motion
+                                 # (1.0 until 12-07, his call: 1 m held the wheels on the bench/Expo floor)
 SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M
 STALE_S = _env("STALE_S", 0.5)   # no scan for this long while the LiDAR is on: no forward motion
 

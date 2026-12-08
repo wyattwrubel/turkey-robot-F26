@@ -178,12 +178,14 @@ fwd, rev, spin = [2.0, 2.0], [-1.0, -1.0], [1.0, -1.0]
 check("no scan yet: forward blocked", list(g.limit(fwd)) == [0.0, 0.0] and g.state == "stale")
 g.update({"Front_m": None, "t": now[0]})
 check("path clear: full speed", list(g.limit(fwd)) == fwd and g.state == "clear")
-g.update({"Front_m": 1.75, "t": now[0]})
-check("1.75 m ahead: half speed (linear 2.5 -> 1 m)", np.allclose(g.limit(fwd), [1.0, 1.0]) and g.state == "slow")
-g.update({"Front_m": 0.8, "t": now[0]})
-check("0.8 m ahead: no forward motion", list(g.limit(fwd)) == [0.0, 0.0] and g.state == "stop")
-check("0.8 m ahead: reverse still allowed", list(g.limit(rev)) == rev)
-check("0.8 m ahead: spin in place still allowed", list(g.limit(spin)) == spin)
+_half = (cfg.STOP_M + cfg.SLOW_M) / 2
+g.update({"Front_m": _half, "t": now[0]})
+check(f"{_half:.2f} m ahead: half speed (linear SLOW_M -> STOP_M)", np.allclose(g.limit(fwd), [1.0, 1.0]) and g.state == "slow")
+_in = cfg.STOP_M * 0.8
+g.update({"Front_m": _in, "t": now[0]})
+check("inside STOP_M: no forward motion", list(g.limit(fwd)) == [0.0, 0.0] and g.state == "stop")
+check("inside STOP_M: reverse still allowed", list(g.limit(rev)) == rev)
+check("inside STOP_M: spin in place still allowed", list(g.limit(spin)) == spin)
 g.update({"Front_m": None, "t": now[0]})
 now[0] += cfg.STALE_S + 0.1
 check("LiDAR quiet > 0.5 s: forward blocked", list(g.limit(fwd)) == [0.0, 0.0] and g.state == "stale")
@@ -235,7 +237,7 @@ for k in range(150):                                   # 15 s at 10 Hz
         stopped_at = k
 check("sim: driving at a post at 2 m/s, the command drops under the 0.5 m/s duty-0 line",
       stopped_at is not None, f"tick {stopped_at}, robot at x={md._dr_state[0]:.2f}")
-check("sim: and keeps >= 0.9 m between its front and the post", front_min >= 0.9, f"closest {front_min:.2f} m")
+check("sim: and keeps >= 0.9 x STOP_M between its front and the post", front_min >= 0.9 * cfg.STOP_M, f"closest {front_min:.2f} m")
 check("summary is JSON-safe for the UI", json.dumps(msg) is not None)
 
 # 6. Main.py ──────────────────────────────────────────────────────────────────
