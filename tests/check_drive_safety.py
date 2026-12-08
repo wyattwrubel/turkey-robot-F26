@@ -223,8 +223,16 @@ g = DTD.MotorDriver(None, None, Simulated=True)
 g.Proximity = DTD.ProximityGuard(enabled=True)            # LiDAR on but no scan yet = stale = stop
 asyncio.run(g.MotorCommandReceiver({"Id": "UI", "Wheels": [1.0, 1.0, -0.5, -0.5]}))
 out = run_ticks(g, 20)
-check("LiDAR guard (stale scan) stops forward wheels, lets reverse through",
-      np.allclose(out[:2], 0) and np.allclose(out[2:], -0.5), str(out))
+check("MANUAL (12-07): the LiDAR guard (stale scan) does NOT hold the operator's wheels",
+      np.allclose(out, [1.0, 1.0, -0.5, -0.5]), str(out))
+g.close()
+
+g = DTD.MotorDriver(None, None, Simulated=True)
+g.Proximity = DTD.ProximityGuard(enabled=True)            # stale = stop forward
+asyncio.run(g.MotorCommandReceiver({"Id": "UnlockUI"}))
+asyncio.run(g.MotorCommandReceiver({"Id": "System", "Cmd": [1.0, 1.0]}))
+out = run_ticks(g, 20)
+check("AUTO: the LiDAR guard (stale scan) still stops forward motion", np.allclose(out, 0), str(out))
 g.close()
 
 md, fakes = make_driver()

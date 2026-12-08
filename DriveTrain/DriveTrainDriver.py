@@ -522,9 +522,14 @@ class MotorDriver:
             d = tgt[i] - cur[i]
             cur[i] = tgt[i] if abs(d) <= step else cur[i] + step * np.sign(d)
         safe = np.clip(cur, -self._MaxSpeedAllowed, self._MaxSpeedAllowed)
-        front = self.Proximity.limit(safe[[0, 1]])
-        rear = self.Proximity.limit(safe[[2, 3]])
-        out = np.array([front[0], front[1], rear[0], rear[1]], dtype=np.float64)
+        if self.UI_lock:
+            # MANUAL (12-07, his call: full control in manual): the LiDAR guard doesn't hold the
+            # operator's wheels. E-stop, the 2.5 m/s clamp and the over-current trip still apply.
+            out = safe.copy()
+        else:
+            front = self.Proximity.limit(safe[[0, 1]])
+            rear = self.Proximity.limit(safe[[2, 3]])
+            out = np.array([front[0], front[1], rear[0], rear[1]], dtype=np.float64)
         if not np.allclose(out, safe):
             self._wheel_current = out.copy()
         if not np.any(tgt != 0.0) and np.all(np.abs(self._wheel_current) < 1e-3):
@@ -557,7 +562,8 @@ class MotorDriver:
             self._MaxSpeedAllowed,
         )
 
-        guarded = self.Proximity.limit(safe_speeds)
+        # MANUAL (UI_lock): no LiDAR guard on the operator's commands (12-07); AUTO keeps it.
+        guarded = safe_speeds if self.UI_lock else self.Proximity.limit(safe_speeds)
         if not np.allclose(guarded, safe_speeds):
             self._current_speeds = guarded.copy()       # ramp back up from what was really sent
         if self.Proximity.state != self._guard_state:
