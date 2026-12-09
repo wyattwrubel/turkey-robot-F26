@@ -130,7 +130,7 @@ def class_set_for(hef_path=None, classes=None):
     if name != "auto":
         return name
     stem = Path(hef_path).stem if hef_path is not None else ""
-    if "v3_2" in stem:            # checked first: "v3" would match too and drop the decoy class silently
+    if "v3_2" in stem or "v3_3" in stem:   # checked first: "v3" would match too and drop the decoy class
         return "v32"
     return "v3" if "v3" in stem else "w26"
 

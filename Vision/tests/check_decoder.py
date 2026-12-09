@@ -88,6 +88,7 @@ check("bird threshold exists", "bird" in config.CONF_THRESH)
 
 # 6. v3.2 (12-07): decoy class set, decoy -> turkey merge, person veto
 check("v3.2 HEF name -> class set v32 (not v3)", config.class_set_for("/x/f26_turkey_v3_2.hef") == "v32"
+      and config.class_set_for("/x/f26_turkey_v3_3.hef") == "v32"
       and config.class_set_for("/x/f26_turkey_v3_1.hef") == "v3")
 c32 = config.CLASS_SETS["v32"]
 check("v32: 5 names, decoy 4, decoy threshold >= turkey", len(c32["names"]) == 5 and c32["decoy"] == {4}

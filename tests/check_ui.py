@@ -535,8 +535,8 @@ def check_lidar_view():
     # and the typed "drive" confirmation stays (only an env var skips it, for scripted restarts).
     sh = (REPO / "tools" / "ui-enable.sh").read_text()
     opts = sh[sh.index('for arg in "$@"; do'):sh.index("done\n", sh.index('for arg in "$@"; do'))]
-    check("ui-enable: always full, v3.2 by default, LiDAR always on",
-          'PROFILE="full"' in sh and 'PROFILE="deter"' not in sh and '[ -z "$MODEL" ] && MODEL="v32"' in sh
+    check("ui-enable: always full, v3.3 by default (12-08), LiDAR always on",
+          'PROFILE="full"' in sh and 'PROFILE="deter"' not in sh and '[ -z "$MODEL" ] && MODEL="v33"' in sh
           and "WANT_LIDAR=1\n" in sh)
     check("ui-enable: --model (and --help) are the only options; full is built in, no --full",
           all(f not in opts for f in ("--full", "--link", "--lidar", "--no-lidar", "--yes", "--ops"))
@@ -545,6 +545,7 @@ def check_lidar_view():
     # not f26_turkey_<model>.hef, which made every v31/v32 start refuse.
     check("ui-enable: model-file check uses each model's real HEF name",
           'HEF_NAME="f26_turkey_v3_2.hef"' in sh and 'HEF_NAME="f26_turkey_v3_1.hef"' in sh
+          and 'HEF_NAME="f26_turkey_v3_3.hef"' in sh and "v3_3.hef VISION_MODEL_CLASSES=v32" in sh
           and "f26_turkey_'\"$MODEL\"'.hef" not in sh and "Sandbox/hef/'\"$HEF_NAME\"'" in sh)
     check("ui-enable: still asks for a typed 'drive' unless UI_ENABLE_ASSUME_YES=1",
           'Type "drive"' in sh and 'ASSUME_YES="${UI_ENABLE_ASSUME_YES:-0}"' in sh)
