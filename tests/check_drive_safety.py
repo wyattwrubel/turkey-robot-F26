@@ -154,6 +154,20 @@ check("fault sends duty 0 to every unit", all(last(f, 32) == (0).to_bytes(2, "bi
 asyncio.run(md.MotorCommandReceiver({"Id": "UI", "Cmd": [1.0, 1.0]}))
 asyncio.run(md.MotorCommandReceiver({"Id": "System", "Cmd": [1.0, 1.0]}))
 check("commands ignored after a fault", list(md.MotorSpeeds) == [0.0, 0.0])
+# RESET DRIVE FAULT (12-09): the UI's button sends Id ResetFault; driving resumes, no restart
+md._over_count = [0, 0, 0, 2]
+asyncio.run(md.MotorCommandReceiver({"Id": "ResetFault"}))
+check("ResetFault clears the latch and the over-current counters",
+      md.fault is None and md._over_count == [0, 0, 0, 0] and list(md.MotorSpeeds) == [0.0, 0.0])
+asyncio.run(md.MotorCommandReceiver({"Id": "System", "Cmd": [1.0, 1.0]}))
+check("after the reset, the planner's next drive command is accepted", list(md.MotorSpeeds) == [1.0, 1.0],
+      str(list(md.MotorSpeeds)))
+for _ in range(3):
+    md.check_currents([2.0, 2.0, 2.0, 41.0])
+check("a fault that's still there trips again after 3 reads", md.fault is not None and list(md.MotorSpeeds) == [0.0, 0.0])
+asyncio.run(md.MotorCommandReceiver({"Id": "ResetFault"}))
+asyncio.run(md.MotorCommandReceiver({"Id": "ResetFault"}))
+check("ResetFault with no fault latched does nothing", md.fault is None)
 
 # 6. Comms loss
 md, fakes = make_driver()

@@ -218,13 +218,28 @@ class MotorDriver:
         """Latch a drive fault: zero every command and stop all four units."""
         if self.fault is None:
             self.fault = reason
-            print(f"[SAFETY] DRIVE FAULT: {reason}. Wheels stopped; restart Main.py to clear.")
+            print(f"[SAFETY] DRIVE FAULT: {reason}. Wheels stopped; RESET DRIVE FAULT on the UI "
+                  f"(or restart Main.py) to clear.")
         self.MotorSpeeds     = np.array([0.0, 0.0], dtype=np.float64)
         self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)
         self.WheelTargets    = None
         self._wheel_current  = np.zeros(4, dtype=np.float64)
         if not self.SimulatedData:
             self.DCDriver.StopAll()
+
+    def clear_fault(self) -> None:
+        """Clear a latched drive fault (12-09, his ask: the UI's RESET DRIVE FAULT button, so a trip
+        no longer needs a Main.py restart). The wheels stay at zero until the next drive command,
+        so AUTO or MANUAL carries on from whatever it sends next. The counters start over, so a
+        fault that's still there trips again after OverCurrentSamples reads (0.3 s)."""
+        if self.fault is None:
+            return
+        print(f"[SAFETY] Drive fault cleared from the UI (was: {self.fault})")
+        self.fault = None
+        self._over_count = [0, 0, 0, 0]
+        self._fail_count = [0, 0, 0, 0]
+        self.MotorSpeeds = np.array([0.0, 0.0], dtype=np.float64)
+        self._current_speeds = np.array([0.0, 0.0], dtype=np.float64)
 
     def check_currents(self, currents) -> None:
         """One monitor tick: [fl, fr, rl, rr] in A, None for a failed read."""
@@ -644,6 +659,9 @@ class MotorDriver:
             return
         if cmd_id == "UnlockUI":
             self.UI_lock = False
+            return
+        if cmd_id == "ResetFault":                   # the UI's RESET DRIVE FAULT button (12-09)
+            self.clear_fault()
             return
         if "Wheels" in data:
             self._wheel_command(cmd_id, data["Wheels"])

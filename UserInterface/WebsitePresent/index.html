@@ -296,6 +296,11 @@
       </div>
 
       <div class="ctrl-bot">
+        <!-- Shown only while the drivetrain has a latched fault (over-current or a RoboClaw not
+             answering). Clears it so AUTO / MANUAL carry on without restarting the UI (12-09). -->
+        <button class="faultreset" id="fault-btn" onclick="resetDriveFault()" hidden>
+          ⟲ RESET DRIVE FAULT<span class="fault-why" id="fault-why"></span>
+        </button>
         <button class="estop"   id="estop-btn" onclick="emergencyStop()">⬡ EMERGENCY STOP</button>
         <button class="modetog" id="mode-btn"  onclick="toggleMode()">⇄ SWITCH TO MANUAL</button>
       </div>

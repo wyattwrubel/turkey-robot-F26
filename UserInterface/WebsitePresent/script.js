@@ -185,6 +185,8 @@ function handle(m) {
       _applyEstopUI(m.is_estopped)
     }
 
+    if (m.drive_fault !== undefined) _applyDriveFault(m.drive_fault)
+
     // Current destination
     if (m.target != null) {
       set('dest-x', fmt(m.target.x, 2))
@@ -790,6 +792,27 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) wasdR
 // ═══════════════════════════════════════════════
 // E-stop fires on PRESS (pointerdown), not on release: a stop shouldn't wait for the click
 // to complete, and the button's text used to be rewritten 10x/s, which made Chrome drop clicks.
+// RESET DRIVE FAULT (12-09): the drivetrain latches its wheels at zero on over-current or a
+// RoboClaw that stops answering. The button appears only while that latch is set; pressing it
+// clears the latch, so whatever is driving (AUTO chase, MANUAL) takes over on its next command.
+let _faultResetSentAt = 0
+function _applyDriveFault(fault) {
+  const btn = document.getElementById('fault-btn')
+  if (!btn) return
+  const show = !!fault
+  if (btn.hidden === show) btn.hidden = !show
+  const why = document.getElementById('fault-why')
+  if (why && why.textContent !== (fault || '')) why.textContent = fault || ''
+  // re-enable once the robot answers, or after 2 s if the fault is still there
+  if (!show || Date.now() - _faultResetSentAt > 2000) btn.disabled = false
+}
+function resetDriveFault() {
+  _faultResetSentAt = Date.now()
+  const btn = document.getElementById('fault-btn')
+  if (btn) btn.disabled = true
+  send({ type: 'reset_drive_fault' })
+}
+
 let _estopPressedAt = 0
 function emergencyStop() {
   _estopPressedAt = Date.now()

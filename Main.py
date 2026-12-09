@@ -294,7 +294,9 @@ async def main(args):
     UI = CDSControlServer(DriveCommand_UI_pub, Canine_UI_pub, MacroState_UI_pub, MotionCommand_UI_pub,
                           site=args.ui, sources=sources,
                           # RESET may go back to AUTO only when nothing can drive
-                          resume_auto_after_estop=(p["drivetrain"] is None))
+                          resume_auto_after_estop=(p["drivetrain"] is None),
+                          # the RESET DRIVE FAULT button reads the drivetrain's latch (12-09)
+                          drive_fault=(lambda: getattr(Drivetrain, "fault", None)) if Drivetrain else None)
 
     # ─────────────────────────────────────────────────────────────────────────
     # SUBSCRIPTION PATHS (a receiver on a missing module is skipped)

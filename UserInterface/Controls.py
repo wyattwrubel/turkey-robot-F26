@@ -158,6 +158,11 @@ class PanelControls:
                 print("[UI SAFETY] E-stop reset → back to AUTO (no drivetrain in this profile)")
                 await self._handle_toggle_mode()
 
+        elif msg_type == "reset_drive_fault":
+            # RESET DRIVE FAULT button (12-09): clears the drivetrain's over-current / comms latch.
+            print("[UI SAFETY] Drive fault reset requested from the UI")
+            await self._drivetrain_pub.publish({"Id": "ResetFault"})
+
         elif msg_type == "toggle_mode":
             await self._handle_toggle_mode()
 

@@ -762,6 +762,34 @@ def check_speed_slider_sticks():
           "sl.value = m.speed_ms" not in js and "_resendSpeed()" in js and "localStorage.setItem" in js)
 
 
+def check_drive_fault_reset():
+    """12-09 (his ask): RESET DRIVE FAULT button above E-STOP, shown only while a fault is latched."""
+    from Robot import Robot
+    from Controls import PanelControls
+
+    async def run():
+        r = Robot()
+        drive, canine, macro, nav = _Rec(), _Rec(), _Rec(), _Rec()
+        c = PanelControls(r, drive, canine, macro, nav)
+        await c.handle_ui_message({"type": "reset_drive_fault"})
+        return drive.msgs
+    msgs = asyncio.run(run())
+    check("RESET DRIVE FAULT: the page's message publishes Id ResetFault to the drivetrain",
+          msgs == [{"Id": "ResetFault"}], str(msgs))
+    ui = REPO / "UserInterface"
+    page = (ui / "WebsitePresent" / "index.html").read_text()
+    js = (ui / "WebsitePresent" / "script.js").read_text()
+    app = (ui / "App.py").read_text()
+    main_py = (REPO / "Main.py").read_text()
+    i_fault, i_estop = page.find('id="fault-btn"'), page.find('id="estop-btn"')
+    check("RESET DRIVE FAULT button sits above E-STOP and starts hidden",
+          0 < i_fault < i_estop and "hidden" in page[i_fault:page.find(">", i_fault)])
+    check("RESET DRIVE FAULT: page shows it from drive_fault and sends reset_drive_fault",
+          "m.drive_fault" in js and "_applyDriveFault" in js and "type: 'reset_drive_fault'" in js)
+    check("RESET DRIVE FAULT: the server sends the drivetrain's latch every state tick",
+          'msg["drive_fault"] = self._drive_fault()' in app and "drive_fault=" in main_py)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-sim", action="store_true", help="skip the live watchdog checks")
@@ -773,6 +801,7 @@ def main():
     check_lidar_view()
     check_wheel_sliders()
     check_speed_slider_sticks()
+    check_drive_fault_reset()
     check_sites()
     check_sources()
     check_presentation_extras()

@@ -393,6 +393,19 @@
   .estop:hover { background:rgba(255,34,51,.25); }
   .estop:active { transform:scale(.97); }
 
+  /* RESET DRIVE FAULT (12-09): spans both columns above E-STOP / mode, only while a fault is latched */
+  .faultreset {
+    grid-column:1 / -1;
+    font-family:var(--disp); font-weight:900; font-size:13px;
+    letter-spacing:.16em; text-transform:uppercase; cursor:pointer;
+    border:2px solid var(--warn); background:var(--warn-dim); color:var(--warn);
+    padding:8px 10px; user-select:none; animation:faultpulse 1.2s infinite;
+  }
+  .faultreset[hidden] { display:none; }
+  .faultreset:disabled { opacity:.55; cursor:wait; animation:none; }
+  .faultreset .fault-why { display:block; margin-top:3px; font-size:10px; font-weight:700; letter-spacing:.08em; opacity:.85; }
+  @keyframes faultpulse { 0%,100%{box-shadow:0 0 6px rgba(255,107,0,.35)} 50%{box-shadow:0 0 20px rgba(255,107,0,.8)} }
+
   .modetog {
     font-family:var(--disp); font-weight:700; font-size:11px;
     letter-spacing:.14em; text-transform:uppercase; cursor:pointer;

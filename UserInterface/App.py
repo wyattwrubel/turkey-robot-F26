@@ -58,13 +58,16 @@ class CDSControlServer:
 
     def __init__(self, drivetrain_publisher, canine_publisher, macrostate_publisher, navigation_publisher,
                  site: str = "ops", sources: dict | None = None,
-                 resume_auto_after_estop: bool = False):
+                 resume_auto_after_estop: bool = False, drive_fault=None):
         if site not in SITES:
             raise ValueError(f"unknown UI site {site!r}; choose from {sorted(SITES)}")
         self.site       = site
         self.static_dir = SITES[site]
         self.robot = Robot()
         self.robot.set_sources(sources or {})
+        # Callable returning the drivetrain's latched fault (str) or None; the page shows the
+        # RESET DRIVE FAULT button while it's set (12-09). None = no drivetrain in this profile.
+        self._drive_fault = drive_fault
         self._last_frame_time: float = 0.0
         self.camera      = PanelCamera()
         self.map         = PanelMap(MAP_CSV, WAYPOINTS_CSV, self.robot)
@@ -145,6 +148,7 @@ class CDSControlServer:
                 continue
             try:
                 msg  = self.robot.to_state_msg()
+                msg["drive_fault"] = self._drive_fault() if self._drive_fault else None
                 text = _to_json(msg)
             except TypeError as e:
                 print(f"[State] Serialization error: {e}")
