@@ -433,7 +433,14 @@ def check_servo_board_writes():
     }
     cmds = {}
     total, bad = 0, []
+    off_names = SD.Servo.Disabled_Servos
     for ch, (name, off, flip, mmin, (lo, hi)) in spec.items():
+        if name in off_names:   # 12-08: switched off, so only "no pulses" (None) may be written
+            for w in writes.get(ch, []):
+                total += 1
+                if w is not None:
+                    bad.append(f"{name} (off) wrote {w}")
+            continue
         for w in writes.get(ch, []):
             total += 1
             if w is None or not math.isfinite(w):
@@ -450,7 +457,10 @@ def check_servo_board_writes():
           all(writes.get(ch) for ch in spec), str({spec[c][0]: len(writes.get(c, [])) for c in spec}))
     hit = {n: (round(min(cmds.get(n, [0])), 3), round(max(cmds.get(n, [0])), 3)) for n, *_ in spec.values()}
     check("servo board: out-of-range commands are clamped to the limits, not dropped",
-          all(hit[n] == r for n, _o, _f, _m, r in spec.values()), str(hit))
+          all(hit[n] == r for n, _o, _f, _m, r in spec.values() if n not in off_names), str(hit))
+    check(f"servo board: switched-off servos {sorted(off_names)} never get a pulse, only off",
+          all(writes.get(c) and all(w is None for w in writes[c]) for c in spec if spec[c][0] in off_names),
+          str({n: len(writes.get(c, [])) for c in spec for n in [spec[c][0]] if n in off_names}))
     check("servo board: NaN / inf / text / None are ignored, never written",
           "ignored non-finite angle" in out.getvalue() and "ignored non-numeric angle" in out.getvalue())
 

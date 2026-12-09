@@ -155,6 +155,9 @@ class Servo:
         "RearLeft": (0, 38),
         "RearRight": (-10, 20),
     }
+    # Switched off for the Expo, his call 2026-12-08 (its wiring is unreliable): the channel gets no
+    # pulses at all (servo limp) and every command to it is ignored. Its UI slider stays, inert.
+    Disabled_Servos = {"FrontLeft"}
 
     # ------------------------------------------------------------------
     # Head Specifications
@@ -179,6 +182,7 @@ class Servo:
         self.IsFlipped = IsFlipped
         self.Offset = Offset
         self.Simulated = Simulated
+        self.Disabled = Name in self.Disabled_Servos
 
         if ServoType == "Leg":
             self.Motor_Max_Angle = self.Leg_Motor_Max_Angle
@@ -221,6 +225,10 @@ class Servo:
 
     def _write(self):
         """Send Current_Angle to the board (raises on I2C failure; callers decide)."""
+        if self.Disabled:   # no pulses: off, not held at an angle
+            kit = _kit
+            _i2c_retry(lambda: setattr(kit.servo[self.Channel_Pin], "angle", None))
+            return
         angle = -self.Current_Angle if self.IsFlipped else self.Current_Angle
         effective_angle = max(self.Motor_Min_Angle, min(self.Motor_Max_Angle, angle + self.Offset))
         kit_angle = effective_angle - self.Motor_Min_Angle
@@ -239,7 +247,7 @@ class Servo:
         if not math.isfinite(Angle):
             print(f"ServoDriver: {self.Name}: ignored non-finite angle {Angle!r}")
             return
-        clamped_angle = max(self.Min_Command_Angle, min(self.Max_Command_Angle, Angle))
+        clamped_angle = 0 if self.Disabled else max(self.Min_Command_Angle, min(self.Max_Command_Angle, Angle))
         self.Current_Angle = clamped_angle
 
         if self.Simulated:
