@@ -9,7 +9,7 @@ Run from the repo root with the laptop venv:
   2. Startup refuses to run (and stops every unit) if any unit doesn't confirm a timeout in (0, 1] s.
   3. No wheel is ever commanded faster than 2.5 m/s, at the RoboClaw packet or the ramp.
   4. Motor currents are read signed (a regenerating motor reads negative, not ~655 A).
-  5. Over-current: one spike doesn't trip; 3 reads in a row over 30 A latch a fault, every unit gets
+  5. Over-current: one spike doesn't trip; 3 reads in a row over 40 A latch a fault, every unit gets
      duty 0, and later drive commands are ignored.
   6. A unit that stops answering current reads for 5 ticks latches a fault.
   7. close() sends duty 0 to every unit, and still stops the others if one port raises.
@@ -146,9 +146,12 @@ md.check_currents([45.0, 2.0, 2.0, 2.0])
 md.check_currents([3.0, 2.0, 2.0, 2.0])
 md.check_currents([45.0, 2.0, 2.0, 2.0])
 check("short spikes don't trip", md.fault is None)
+for _ in range(5):
+    md.check_currents([2.0, 2.0, 2.0, 35.0])
+check("35 A on a skid-steer turn doesn't trip (limit 40 A since 12-08)", md.fault is None and DTD.MotorDriver.OverCurrentLimitA == 40.0, str(md.fault))
 for _ in range(3):
-    md.check_currents([2.0, 2.0, 2.0, -40.0])
-check("3 reads over 30 A latch a fault", md.fault is not None and "rear-right" in md.fault, str(md.fault))
+    md.check_currents([2.0, 2.0, 2.0, -41.0])
+check("3 reads over 40 A latch a fault", md.fault is not None and "rear-right" in md.fault, str(md.fault))
 check("fault zeroes the target", list(md.MotorSpeeds) == [0.0, 0.0])
 check("fault sends duty 0 to every unit", all(last(f, 32) == (0).to_bytes(2, "big") for f in fakes))
 asyncio.run(md.MotorCommandReceiver({"Id": "UI", "Cmd": [1.0, 1.0]}))

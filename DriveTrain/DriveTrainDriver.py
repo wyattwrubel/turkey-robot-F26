@@ -103,9 +103,12 @@ class MotorDriver:
     _MaxSpeedAllowed = 2.5   # m/s -- S2 clamp (was 8.7, the hardware max); chase is 2.0
 
     # -- Over-current / comms watch (S2) ----------------------------------
-    # A per wheel; first guess, tune from current_log_*.csv. DRIVE_OVERCURRENT_A overrides it,
-    # only so the wheels-up test can trip it on purpose (tests/drive_safety_test.md, test D).
-    OverCurrentLimitA    = float(os.environ.get("DRIVE_OVERCURRENT_A", 30.0))
+    # A per wheel. 30 until 12-08; 40 since (his call): skid-steer turns on the tile floor pull
+    # 25-34 A on the rear right (current_log_*.csv, 12-07 and 12-08), which matches T18's own
+    # turn-in-place math at the robot's real 72 lb. T18's limits (final report pp. 34, 47-48):
+    # 50 A per motor design limit, 50 A fuse per driver, RoboClaw Solo 60 A. DRIVE_OVERCURRENT_A
+    # overrides it, so the wheels-up test can trip it on purpose (tests/drive_safety_test.md, test D).
+    OverCurrentLimitA    = float(os.environ.get("DRIVE_OVERCURRENT_A", 40.0))
     OverCurrentSamples   = 3     # consecutive reads over the limit (0.3 s at 10 Hz)
     CurrentReadFailLimit = 5     # consecutive failed reads on any unit (0.5 s)
 

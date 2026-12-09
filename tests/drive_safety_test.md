@@ -12,7 +12,7 @@ Laptop checks first: `python tests/check_drive_safety.py` must say ALL PASS.
 | RoboClaw serial timeout, 0.5 s, set and read back at startup | each RoboClaw's firmware | Main.py killed or hung, Pi crash or power loss, a USB cable pulled |
 | Startup refuses to run unless all four confirm a timeout in (0, 1] s | `MotorDriver._require_serial_timeout` | a unit that ignores the timeout |
 | Speed clamp 2.5 m/s, at the ramp and at every RoboClaw packet | `DriveTrainDriver`, `DC_Driver` | a bad command from any module |
-| Over-current watch, 10 Hz: > 30 A on any wheel for 3 reads, or 5 failed reads, latches a fault | `MotorDriver.CurrentMonitor` | stall, wheel jammed, a controller dropping off |
+| Over-current watch, 10 Hz: > 40 A on any wheel (30 A until 2026-12-12) for 3 reads, or 5 failed reads, latches a fault | `MotorDriver.CurrentMonitor` | stall, wheel jammed, a controller dropping off |
 | Duty 0 to every unit on exit | `Main.py` `finally` → `MotorDriver.close()` | Ctrl-C, a crash inside Main.py |
 | UI E-STOP and the 1 s heartbeat watchdog | `UserInterface/` (unchanged) | operator stop, laptop or Wi-Fi loss |
 
