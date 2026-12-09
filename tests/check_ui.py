@@ -304,7 +304,7 @@ def check_servo_limits():
     def limits(servo_id):
         if servo_id == "Head":
             return Servo.Min_Head_Command, Servo.Max_Head_Command
-        return Servo.Min_Leg_Command, Servo.Max_Leg_Command
+        return Servo.Leg_Command_Limits.get(servo_id, (Servo.Min_Leg_Command, Servo.Max_Leg_Command))
 
     for site in SITES:
         js = (REPO / "UserInterface" / site / "script.js").read_text()
@@ -315,28 +315,31 @@ def check_servo_limits():
               {"FrontLeft", "FrontRight", "RearLeft", "RearRight", "Head"}, str(sorted(sliders)))
         wrong = {s: r for s, r in sliders.items() if r != limits(s)}
         check(f"{site}: slider ranges equal the driver's command limits", not wrong,
-              f"mismatch: {wrong}" if wrong else f"legs {limits('FrontLeft')}, head {limits('Head')}")
+              f"mismatch: {wrong}" if wrong else str(sliders))
 
     leg = Servo("RearRight", "Leg", 0, -18, False, Simulated=True)
     leg.SetAngle(-135)
     head = Servo("Head", "Head", 1, -6, True, Simulated=True)
     head.SetAngle(90)
-    check("driver clamps a -135 leg command to the leg limit", leg.Current_Angle == Servo.Min_Leg_Command,
+    check("driver clamps a -135 leg command to that leg's limit", leg.Current_Angle == limits("RearRight")[0],
           f"got {leg.Current_Angle}")
     check("driver clamps a 90 head command to the head limit", head.Current_Angle == Servo.Max_Head_Command,
           f"got {head.Current_Angle}")
 
+    # 12-08: the per-leg limits are narrower than some W26 poses; SetAngle clamps those (the board
+    # test below proves nothing past a limit is written). Poses still may not exceed the +-38 envelope.
     poses = (REPO / "Canine" / "PoseDriver.py").read_text()
     over = []
     n = 0
     for sid, _kind, a, b in POSE_CMD.findall(poses):
-        lo, hi = limits(sid)
+        lo, hi = ((Servo.Min_Head_Command, Servo.Max_Head_Command) if sid == "Head"
+                  else (Servo.Min_Leg_Command, Servo.Max_Leg_Command))
         for v in (a, b):
             if v:
                 n += 1
                 if not lo <= float(v) <= hi:
                     over.append(f"{sid} {v}")
-    check("every W26 pose angle is inside the limits", n > 20 and not over,
+    check("every W26 pose angle is inside the +-38 leg / +-60 head envelope", n > 20 and not over,
           f"{n} angles checked" + (f"; over: {over}" if over else ""))
 
 
@@ -418,31 +421,36 @@ def check_servo_board_writes():
             else:
                 sys.modules[k] = v
 
-    spec = {  # channel: (name, offset, flipped, motor min, command limit)
-        PD.Front_Left_Pin:  ("FrontLeft",  PD.Front_Left_Offset,  True,  SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
-        PD.Front_Right_Pin: ("FrontRight", PD.Front_Right_Offset, False, SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
-        PD.Rear_Left_Pin:   ("RearLeft",   PD.Rear_Left_Offset,   True,  SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
-        PD.Rear_Right_Pin:  ("RearRight",  PD.Rear_Right_Offset,  False, SD.Servo.Leg_Motor_Min_Angle,  SD.Servo.Max_Leg_Command),
-        PD.Head_Pin:        ("Head",       PD.Head_Offset,        True,  SD.Servo.Head_Motor_Min_Angle, SD.Servo.Max_Head_Command),
+    L = SD.Servo.Leg_Command_Limits
+    leg = lambda n: L.get(n, (SD.Servo.Min_Leg_Command, SD.Servo.Max_Leg_Command))
+    spec = {  # channel: (name, offset, flipped, motor min, (command min, command max))
+        PD.Front_Left_Pin:  ("FrontLeft",  PD.Front_Left_Offset,  True,  SD.Servo.Leg_Motor_Min_Angle,  leg("FrontLeft")),
+        PD.Front_Right_Pin: ("FrontRight", PD.Front_Right_Offset, False, SD.Servo.Leg_Motor_Min_Angle,  leg("FrontRight")),
+        PD.Rear_Left_Pin:   ("RearLeft",   PD.Rear_Left_Offset,   True,  SD.Servo.Leg_Motor_Min_Angle,  leg("RearLeft")),
+        PD.Rear_Right_Pin:  ("RearRight",  PD.Rear_Right_Offset,  False, SD.Servo.Leg_Motor_Min_Angle,  leg("RearRight")),
+        PD.Head_Pin:        ("Head",       PD.Head_Offset,        True,  SD.Servo.Head_Motor_Min_Angle,
+                             (SD.Servo.Min_Head_Command, SD.Servo.Max_Head_Command)),
     }
+    cmds = {}
     total, bad = 0, []
-    for ch, (name, off, flip, mmin, lim) in spec.items():
+    for ch, (name, off, flip, mmin, (lo, hi)) in spec.items():
         for w in writes.get(ch, []):
             total += 1
             if w is None or not math.isfinite(w):
                 bad.append(f"{name} wrote {w}")
                 continue
             cmd = (w + mmin - off) * (-1 if flip else 1)   # undo kit offset, calibration offset, flip
-            if not -lim - 1e-9 <= cmd <= lim + 1e-9:
+            cmds.setdefault(name, []).append(cmd)
+            if not lo - 1e-9 <= cmd <= hi + 1e-9:
                 bad.append(f"{name} {cmd:.1f}")
-    check(f"servo board: every angle written stays inside the command limits (legs +-{SD.Servo.Max_Leg_Command}, head +-{SD.Servo.Max_Head_Command})",
+    check("servo board: every angle written stays inside that servo's command limits "
+          + str({n: r for n, _o, _f, _m, r in spec.values()}),
           total > 300 and not bad, f"{total} writes" + (f"; over: {bad[:6]}" if bad else ""))
     check("servo board: every servo got written (all 5 channels exercised)",
           all(writes.get(ch) for ch in spec), str({spec[c][0]: len(writes.get(c, [])) for c in spec}))
-    hit = {spec[c][0]: round(max(abs((w + spec[c][3] - spec[c][1]) * (-1 if spec[c][2] else 1))
-                                  for w in writes.get(c, [0])), 3) for c in spec}
-    check("servo board: out-of-range commands are clamped to the limit, not dropped",
-          all(v == (SD.Servo.Max_Head_Command if n == "Head" else SD.Servo.Max_Leg_Command) for n, v in hit.items()), str(hit))
+    hit = {n: (round(min(cmds.get(n, [0])), 3), round(max(cmds.get(n, [0])), 3)) for n, *_ in spec.values()}
+    check("servo board: out-of-range commands are clamped to the limits, not dropped",
+          all(hit[n] == r for n, _o, _f, _m, r in spec.values()), str(hit))
     check("servo board: NaN / inf / text / None are ignored, never written",
           "ignored non-finite angle" in out.getvalue() and "ignored non-numeric angle" in out.getvalue())
 

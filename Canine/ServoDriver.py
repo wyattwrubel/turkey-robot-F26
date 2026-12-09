@@ -147,6 +147,14 @@ class Servo:
     # tests/check_ui.py fails if the two drift apart or a pose exceeds them.
     Max_Leg_Command = 38
     Min_Leg_Command = -38
+    # Per-leg (min, max) in slider degrees, measured by eye on the robot by Wyatt on 2026-12-08:
+    # past these the legs slow down, i.e. they start to load the servo pack. Any leg missing here
+    # gets the +-38 above. Poses that ask for more are clamped (SetAngle).
+    Leg_Command_Limits = {
+        "FrontRight": (-30, 25),
+        "RearLeft": (0, 38),
+        "RearRight": (-10, 20),
+    }
 
     # ------------------------------------------------------------------
     # Head Specifications
@@ -177,8 +185,8 @@ class Servo:
             self.Motor_Min_Angle = self.Leg_Motor_Min_Angle
             self.Motor_Max_Pulse = self.Leg_Motor_Max_Pulse
             self.Motor_Min_Pulse = self.Leg_Motor_Min_Pulse
-            self.Max_Command_Angle = self.Max_Leg_Command
-            self.Min_Command_Angle = self.Min_Leg_Command
+            self.Min_Command_Angle, self.Max_Command_Angle = self.Leg_Command_Limits.get(
+                Name, (self.Min_Leg_Command, self.Max_Leg_Command))
         elif ServoType == "Head":
             self.Motor_Max_Angle = self.Head_Motor_Max_Angle
             self.Motor_Min_Angle = self.Head_Motor_Min_Angle

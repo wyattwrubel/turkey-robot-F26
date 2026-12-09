@@ -10,13 +10,13 @@
 // ]
 
 // Slider ranges = the servo driver's command limits (Canine/ServoDriver.py Max_Leg_Command,
-// Max_Head_Command), which clamp every command anyway. +-180 let a leg reach its end stop and
+// Max_Head_Command, Leg_Command_Limits), which clamp every command anyway. +-180 let a leg reach its end stop and
 // stall the servo rail (11-17). tests/check_ui.py fails if these drift from the driver.
 const SERVO_DEFS = [
   { id: 'FrontLeft',  name: 'Front Left',  min: -38, max: 38, val: 0 },
-  { id: 'FrontRight', name: 'Front Right', min: -38, max: 38, val: 0 },
-  { id: 'RearLeft',   name: 'Rear Left',   min: -38, max: 38, val: 0 },
-  { id: 'RearRight',  name: 'Rear Right',  min: -38, max: 38, val: 0 },
+  { id: 'FrontRight', name: 'Front Right', min: -30, max: 25, val: 0 },
+  { id: 'RearLeft',   name: 'Rear Left',   min: 0, max: 38, val: 0 },
+  { id: 'RearRight',  name: 'Rear Right',  min: -10, max: 20, val: 0 },
   { id: 'Head',       name: 'Head',        min: -60, max: 60, val: 0 },
 ]
 
