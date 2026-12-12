@@ -43,13 +43,23 @@ def summarize(x, y):
     The numbers the guard and the UI use:
       front_m     clear distance from the robot's front to the nearest point in the forward
                   corridor (robot width + margin each side); inf if the corridor is clear
+      clear_m     distance from the robot's body box (front/rear/half width) to the nearest point,
+                  any angle; inf if none. The all-around stop (S1) uses this.
+      clear_bearing_deg  bearing of that point from the robot centre, + = left
       nearest_m   distance from the robot centre to the nearest point anywhere; inf if none
       bearing_deg bearing of that nearest point, + = left
       n           valid points after filtering
     """
-    out = {"front_m": math.inf, "nearest_m": math.inf, "bearing_deg": None, "n": int(len(x))}
+    out = {"front_m": math.inf, "clear_m": math.inf, "clear_bearing_deg": None,
+           "nearest_m": math.inf, "bearing_deg": None, "n": int(len(x))}
     if len(x) == 0:
         return out
+    dx = np.maximum(0.0, np.maximum(x - cfg.ROBOT_FRONT_X_M, cfg.ROBOT_REAR_X_M - x))
+    dy = np.maximum(0.0, np.abs(y) - cfg.ROBOT_HALF_WIDTH_M)
+    c = np.hypot(dx, dy)
+    j = int(np.argmin(c))
+    out["clear_m"] = float(c[j])
+    out["clear_bearing_deg"] = float(math.degrees(math.atan2(y[j], x[j])))
     half = cfg.ROBOT_HALF_WIDTH_M + cfg.CORRIDOR_MARGIN_M
     ahead = (x > cfg.ROBOT_FRONT_X_M) & (np.abs(y) <= half)
     if ahead.any():

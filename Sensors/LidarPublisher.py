@@ -2,7 +2,8 @@
 LiDAR module for Main.py (--lidar real | sim). Publishes one summary per scan, RATE_HZ times a
 second, on the "Lidar" publisher:
 
-    {"Id": "Lidar", "Mode": "real" | "sim", "Front_m": float | None, "Nearest_m": float | None,
+    {"Id": "Lidar", "Mode": "real" | "sim", "Front_m": float | None, "Clear_m": float | None,
+     "ClearBearing_deg": float | None, "Nearest_m": float | None,
      "Bearing_deg": float | None, "NearestRaw_m": float | None,
      "NearestRawBearing_deg": float | None, "Points": int, "Scan": {...}, "t": time.monotonic()}
 
@@ -161,6 +162,9 @@ class LidarDriver:
         s = lp.summarize(x, y)
         raw_m, raw_deg = raw_nearest(ranges, self.angles)
         return {"Id": "Lidar", "Mode": self.mode, "Front_m": _finite(s["front_m"]),
+                "Clear_m": _finite(s["clear_m"]),
+                "ClearBearing_deg": None if s["clear_bearing_deg"] is None
+                else round(s["clear_bearing_deg"], 1),
                 "Nearest_m": _finite(s["nearest_m"]),
                 "Bearing_deg": None if s["bearing_deg"] is None else round(s["bearing_deg"], 1),
                 "NearestRaw_m": raw_m, "NearestRawBearing_deg": raw_deg,

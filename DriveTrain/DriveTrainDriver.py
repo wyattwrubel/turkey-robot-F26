@@ -586,8 +586,10 @@ class MotorDriver:
             self._current_speeds = guarded.copy()       # ramp back up from what was really sent
         if self.Proximity.state != self._guard_state:
             if self.Proximity.enabled:
-                f = self.Proximity.front_m
+                f, c, b = self.Proximity.front_m, self.Proximity.clear_m, self.Proximity.clear_bearing
                 print(f"[LIDAR GUARD] {self.Proximity.state}"
+                      + ("" if c is None else f" (nearest {c:.2f} m from the body"
+                         + ("" if b is None else f" at {b:+.0f} deg") + ")")
                       + ("" if f is None else f" (front clearance {f:.2f} m)"))
             self._guard_state = self.Proximity.state
         return guarded

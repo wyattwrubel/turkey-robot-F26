@@ -1,11 +1,16 @@
 """
 LiDAR obstacle guard, applied by the drivetrain to every wheel command after the ramp, so it holds
-no matter which module (planner, MPC, UI joystick) sent the command.
+no matter which module (planner, MPC) sent the command. MANUAL bypasses it (DriveTrainDriver, 12-07).
 
-Forward motion only: when both wheels' average is forward, the command is scaled by
-LidarProcessing.speed_factor(front clearance): full speed beyond SLOW_M, none inside STOP_M,
-linear between. Reverse and spinning in place pass through, so the robot can always back away or
-turn. While enabled, a LiDAR that hasn't reported for STALE_S stops forward motion too.
+All-around stop (S1, since 12-12): anything the LiDAR sees within STOP_M of the robot's body, at any
+angle in its 270 deg view (Clear_m), stops every wheel, forward, reverse and turning in place. It
+lets go once the nearest point is farther than STOP_M + RELEASE_M. A LiDAR that hasn't reported for
+STALE_S stops every wheel too. Before 12-12 only a lane straight ahead counted and only forward
+motion stopped.
+
+Slow zone (forward only): when both wheels' average is forward, the command is scaled by
+LidarProcessing.speed_factor(front clearance): full speed beyond SLOW_M, down to a CRAWL_M_S floor
+as the corridor ahead closes to STOP_M.
 Disabled (no LiDAR in this run) it passes everything through unchanged.
 """
 
@@ -22,12 +27,21 @@ class ProximityGuard:
         self.enabled = enabled
         self.clock = clock
         self.front_m = None        # None = clear (inf) once a scan has arrived
+        self.clear_m = None        # all-around clearance from the body box; None = nothing seen
+        self.clear_bearing = None  # bearing of that nearest point, deg, + = left
+        self.halted = False        # inside STOP_M all around, held until STOP_M + RELEASE_M
         self.t = None              # time of the last scan
         self.state = "off" if not enabled else "stale"
 
     def update(self, msg: dict) -> None:
         self.front_m = msg.get("Front_m")
+        self.clear_m = msg.get("Clear_m")
+        self.clear_bearing = msg.get("ClearBearing_deg")
         self.t = msg.get("t", self.clock())
+        if self.clear_m is None or self.clear_m > cfg.STOP_M + cfg.RELEASE_M:
+            self.halted = False
+        elif self.clear_m <= cfg.STOP_M:
+            self.halted = True
 
     def factor(self) -> float:
         if not self.enabled:
@@ -48,7 +62,11 @@ class ProximityGuard:
         f = self.factor()
         if stale:
             self.state = "stale"
-        elif f == 0.0:
+            return np.zeros_like(v)              # no scan, no idea what's around: nothing moves
+        if self.halted:
+            self.state = "stop"
+            return np.zeros_like(v)              # something within STOP_M, any angle: nothing moves
+        if f == 0.0:
             self.state = "stop"
         elif f < 1.0:
             self.state = "slow"

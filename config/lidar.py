@@ -35,15 +35,21 @@ MOUNT_YAW_DEG = _env("MOUNT_YAW_DEG", 0.0)  # sensor's 0 deg vs the robot's forw
 UPSIDE_DOWN   = _env("UPSIDE_DOWN", 0, int) == 1   # mounted cable-up / flipped: mirrors left-right
 
 # ── Robot body (MEASURE) ─────────────────────────────────────────────────────
-ROBOT_FRONT_X_M    = _env("ROBOT_FRONT_X_M", 0.40)    # MEASURE: front-most point (bumper, dog's chest)
+ROBOT_FRONT_X_M    = _env("ROBOT_FRONT_X_M", 0.492)   # front-most point: 19.375 in, centre to front
+                                                      # (his tape, 12-07; 0.40 placeholder until 12-12)
 ROBOT_REAR_X_M     = _env("ROBOT_REAR_X_M", -0.40)    # MEASURE
 ROBOT_HALF_WIDTH_M = _env("ROBOT_HALF_WIDTH_M", 0.35) # MEASURE: half the widest width (wheels)
 SELF_MARGIN_M      = 0.05   # points this close outside the body box count as the robot itself
 
 # ── Obstacle guard (S1: 0 collisions, >= 1 m clearance) ──────────────────────
 CORRIDOR_MARGIN_M = _env("CORRIDOR_MARGIN_M", 0.15)  # added to the half width each side
-STOP_M  = _env("STOP_M", 0.5)    # anything in the corridor this close to the front: no forward motion
-                                 # (1.0 until 12-07, his call: 1 m held the wheels on the bench/Expo floor)
+# S1 (">= 1 m clearance"): anything the LiDAR sees within STOP_M of the robot's body, at ANY angle in
+# its 270 deg view, stops every wheel (forward, reverse and turning in place) until it is farther than
+# STOP_M + RELEASE_M. Since 12-12 (his call: full angular coverage). Before that only a ~1 m wide lane
+# straight ahead counted, and only forward motion stopped. STOP_M was 1.0 until 12-07, 0.5 until 12-12.
+# Blind spot: the 90 deg behind the sensor, which the robot's own body mostly fills.
+STOP_M  = _env("STOP_M", 1.0)
+RELEASE_M = _env("RELEASE_M", 0.10)   # hysteresis: the stop lets go at STOP_M + this
 SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M
 # The slow zone never scales a forward command below this (m/s, the faster wheel). The drive sends
 # duty 0 when both sides are under 0.5 m/s (DCMotorDriver.ol_zero_threshold), so without a floor
