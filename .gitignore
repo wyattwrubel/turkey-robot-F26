@@ -17,3 +17,7 @@ casadi/build/
 *.hef
 *_openvino_model/
 *_ncnn_model/
+
+# macOS folder files and the zig-zag sim plot (StatePlanner/sim_zigzag.py writes it to the cwd)
+.DS_Store
+zigzag_vs_straight.png

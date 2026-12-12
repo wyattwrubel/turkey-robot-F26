@@ -163,7 +163,8 @@ class StatePlannerReceiver:
 
     # F8 combos (X3): each chase picks approach x speed profile x opening pose x
     # sound from Combos.COMBOS. False = W26's chase with CHASE_APPROACH below.
-    # 12-07 (his call, building it step by step): combos off and a straight-line chase, no zig-zag.
+    # 12-07 (his call, building it step by step): combos off. The chase started straight and became
+    # the map-free zig-zag below the same day (CHASE_APPROACH); that is what ran at the Expo.
     CHASE_RANDOM_COMBOS      = False
     # Chase approach shape (X2) when combos are off: "zigzag" (ZigZag.py) or "straight" (W26).
     CHASE_APPROACH           = "zigzag"   # map-free weave (12-07); "straight" = drive straight at it
