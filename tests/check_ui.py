@@ -531,16 +531,16 @@ def check_lidar_view():
     check("Turkey Distance: the UI forwards range_m to the page with the turkey",
           vmsg.get("meta", {}).get("range_m") == [4.2], str(vmsg.get("meta")))
 
-    # ui-enable (12-07, his call): always full mode with v3 + LiDAR; --model is the only option,
-    # and the typed "drive" confirmation stays (only an env var skips it, for scripted restarts).
+    # ui-enable (12-07, his call): always full mode with v3 + LiDAR. Options: --model, and --decoy
+    # since 12-12. The typed "drive" confirmation was removed 12-12 (his call).
     sh = (REPO / "tools" / "ui-enable.sh").read_text()
     opts = sh[sh.index('for arg in "$@"; do'):sh.index("done\n", sh.index('for arg in "$@"; do'))]
     check("ui-enable: always full, v3.3 gated by default (12-08), LiDAR always on",
           'PROFILE="full"' in sh and 'PROFILE="deter"' not in sh and '[ -z "$MODEL" ] && MODEL="v33g"' in sh
           and "WANT_LIDAR=1\n" in sh)
-    check("ui-enable: --model (and --help) are the only options; full is built in, no --full",
+    check("ui-enable: --model and --decoy (and --help) are the only options; full is built in, no --full",
           all(f not in opts for f in ("--full", "--link", "--lidar", "--no-lidar", "--yes", "--ops"))
-          and "--model)" in opts)
+          and "--model)" in opts and "--decoy)" in opts)
     # The "model file on the Pi?" check must look for the real file name (v32 -> f26_turkey_v3_2.hef),
     # not f26_turkey_<model>.hef, which made every v31/v32 start refuse.
     check("ui-enable: model-file check uses each model's real HEF name",
@@ -548,8 +548,9 @@ def check_lidar_view():
           and 'HEF_NAME="f26_turkey_v3_3.hef"' in sh and "v3_3.hef VISION_MODEL_CLASSES=v32" in sh
           and 'HEF_NAME="f26_turkey_v3_3_gated.hef"' in sh and "v3_3_gated.hef VISION_MODEL_CLASSES=v32" in sh
           and "f26_turkey_'\"$MODEL\"'.hef" not in sh and "Sandbox/hef/'\"$HEF_NAME\"'" in sh)
-    check("ui-enable: still asks for a typed 'drive' unless UI_ENABLE_ASSUME_YES=1",
-          'Type "drive"' in sh and 'ASSUME_YES="${UI_ENABLE_ASSUME_YES:-0}"' in sh)
+    check("ui-enable: no typed 'drive' prompt (12-12); --decoy sets the decoy's range height",
+          'Type "drive"' not in sh and "read -r" not in sh
+          and 'MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.36"' in sh)
 
 
 def check_camera_keepalive():

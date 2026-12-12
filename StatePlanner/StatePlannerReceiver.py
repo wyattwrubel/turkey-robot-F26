@@ -8,7 +8,10 @@ Ownership rules:
     (MotionCommand_Publisher), speed caps, timers, and path selection.
   - ModuleScan / ModuleAlert / ModuleChase own ONLY canine behavior:
     poses, audio, and servo commands. They never publish movement.
-  - ZoneChecker is used exclusively here to evaluate turkey position.
+  - No zone check since 12-07 (removed for good 12-12, his call): any confirmed turkey counts as
+    "in zone". W26's ZoneChecker (a polygon of their test lot, Navigation/Zone.csv) is no longer
+    loaded; the boundary is the geofence (Navigation/Geofence.py), once a real position exists.
+    "in zone" below means "a confirmed turkey is in view".
 
 State machine:
   IDLE  -> SCAN  : on UnlockUI with no turkey in zone
@@ -98,7 +101,6 @@ from StatePlanner.ModuleScan  import ModuleScan
 from StatePlanner.ModuleChase import ModuleChase
 from StatePlanner.ModuleAlert import ModuleAlert
 from StatePlanner.ModuleDeter import ModuleDeter
-from StatePlanner.ZoneChecker import ZoneChecker
 from config.paths import WAYPOINTS_CSV
 
 
@@ -243,7 +245,6 @@ class StatePlannerReceiver:
         self.Turkeys           = []
         self.GhostQueue        = []
 
-        self.ZoneChecker   = ZoneChecker()
         self._module_scan  = ModuleScan(self)
         self._module_chase = ModuleChase(self)
         self._module_alert = ModuleAlert(self)
@@ -438,11 +439,10 @@ class StatePlannerReceiver:
             # direction for Alert rotation after the turkey disappears.
             self.last_known_fov_angle = float(nearest[2])
 
-            # 12-07 (his call): indoors there is no real position, so the W26 parking-lot zone
-            # can't say where the bird is. Any confirmed turkey starts the chase.
-            # FOR FUTURE TEAMS (12-12): W26 only chased a bird whose map position fell inside their
-            # test-lot zone (ZoneChecker, Navigation/Zone.csv). That needs a real robot position (GPS
-            # or SLAM); none is wired as of 12-12. Once one is, remove this line so the zone applies.
+            # Any confirmed turkey starts the chase. W26 only chased a bird whose map position fell
+            # inside their test-lot polygon (ZoneChecker, Navigation/Zone.csv); that check was taken
+            # out 12-07 (no real position indoors) and dropped for good 12-12 (his call). Where the
+            # robot may go is the geofence's job (Navigation/Geofence.py, needs GPS or SLAM).
             turkey_in_zone = True
 
         if turkey_in_zone:

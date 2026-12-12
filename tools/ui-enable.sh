@@ -3,11 +3,15 @@
 # (Full is the only mode in use since 2026-12-07, his call; deter/--full/--link/--lidar flags gone.)
 #
 #   ui-enable              FULL mode: camera + v3 detector, dog head/bark, LiDAR (obstacle guard
-#                          armed: config/lidar.py MEASURE values!), and the DRIVETRAIN (the wheels
+#                          armed: 1 m all-around stop in AUTO), and the DRIVETRAIN (the wheels
 #                          can move: speed limit + wheel sliders, AUTO chase). Serves the
-#                          presentation page (UserInterface/WebsitePresent). Asks you to type
-#                          "drive" first, and refuses unless all four RoboClaws and the LiDAR are
-#                          on USB.
+#                          presentation page (UserInterface/WebsitePresent). Refuses unless all
+#                          four RoboClaws and the LiDAR are on USB. Starts right away: the typed
+#                          "drive" confirmation was removed 12-12 (his call), so have someone at
+#                          the robot and the E-STOP ready before you run it.
+#   ui-enable --decoy      testing on the team's 1 ft turkey decoy: range math assumes the decoy's
+#                          height (VISION_TURKEY_HEIGHT_M=0.36, details in Vision/config.py) instead
+#                          of a real turkey's 0.75 m (the default since 12-12). Combines with --model.
 #   ui-enable --model v2   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3
 #                          (YOLOv8s, 4 classes with bird), v31 = f26_turkey_v3_1 (v3
@@ -17,7 +21,6 @@
 #                          (Karthik's v3.2 follow-up, same 5 classes), v33g = f26_turkey_v3_3_gated
 #                          (Karthik's 12-08 19:54 model, same 5 classes; THE DEFAULT since 12-08).
 #   ui-disable             stop it
-#   UI_ENABLE_ASSUME_YES=1 ui-enable   skips the "drive" prompt (for scripted restarts only)
 #
 # What it does: finds the robot over the Ethernet cable or the hotspot, starts
 # `Main.py --profile full` on the Pi in the background (it keeps running after this exits),
@@ -37,15 +40,16 @@ OPEN_BROWSER=1
 MODEL=""
 EXPECT_MODEL=0
 PROFILE="full"                       # the only mode (2026-12-07)
-ASSUME_YES="${UI_ENABLE_ASSUME_YES:-0}"
+DECOY=0
 WANT_LIDAR=1
 for arg in "$@"; do
   if [ "$EXPECT_MODEL" = 1 ]; then MODEL="$arg"; EXPECT_MODEL=0; continue; fi
   case "$arg" in
     --model) EXPECT_MODEL=1; continue ;;
     --model=*) MODEL="${arg#--model=}" ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
-    *) echo "ui-enable: unknown option '$arg' (the only option is --model v1|v2|v3|v31|v32|v33|v33g)" >&2; exit 2 ;;
+    --decoy) DECOY=1 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+    *) echo "ui-enable: unknown option '$arg' (options: --model v1|v2|v3|v31|v32|v33|v33g, --decoy)" >&2; exit 2 ;;
   esac
 done
 [ "$EXPECT_MODEL" = 1 ] && { echo "ui-enable: --model needs v1, v2, v3, v31, v32, v33 or v33g" >&2; exit 2; }
@@ -62,14 +66,15 @@ case "$MODEL" in
   *) echo "ui-enable: unknown model '$MODEL' (use v1, v2, v3, v31, v32, v33 or v33g)" >&2; exit 2 ;;
 esac
 
-if [ "$PROFILE" = "full" ] && [ "$ASSUME_YES" != 1 ]; then
-  echo "FULL MODE CAN DRIVE THE WHEELS (joystick, wheel sliders, AUTO chase)."
-  echo "  Before going on: someone at the robot with a hand on the master switch, and for a first"
-  echo "  test the robot on blocks with all four wheels off the ground (tests/drive_safety_test.md)."
-  printf 'Type "drive" to start full mode: '
-  read -r ANSWER || ANSWER=""
-  [ "$ANSWER" = "drive" ] || { echo "Not started."; exit 1; }
+# Decoy tests (12-12, his ask): the camera's distance math uses the decoy's height, not a turkey's.
+RANGE_NAME="real turkey (0.75 m)"
+if [ "$DECOY" = 1 ]; then
+  MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.36"
+  RANGE_NAME="DECOY (0.36 m)"
 fi
+
+# No typed confirmation since 12-12 (his call); just the reminder.
+[ "$PROFILE" = "full" ] && echo "FULL MODE: the wheels can move. Someone at the robot, E-STOP ready."
 
 SSH_OPTS=(-o ConnectTimeout=4 -o BatchMode=yes)
 CANDIDATES=(${ROBOT_SSH:-} turkeybot turkeybot-ap turkeybot-wifi turkeysquad@192.168.10.2 turkeysquad@10.42.0.1 turkeysquad@ME450TurkeySquad.local)
@@ -138,9 +143,9 @@ case "$OUT" in
   ALREADY*)
     echo "Main.py is already running on the robot:"
     echo "  ${OUT#ALREADY }"
-    echo "  (not restarted; run ui-disable first to change mode or model)" ;;
+    echo "  (not restarted; run ui-disable first to change mode, model or --decoy)" ;;
   STARTED*)
-    echo "Started $PROFILE mode (${OUT#STARTED }), page: $UI_PAGE, model: ${MODEL:-default}. Waiting for the UI..." ;;
+    echo "Started $PROFILE mode (${OUT#STARTED }), page: $UI_PAGE, model: ${MODEL:-default}, range math: $RANGE_NAME. Waiting for the UI..." ;;
 esac
 
 for _ in $(seq 1 45); do
