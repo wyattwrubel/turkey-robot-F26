@@ -165,10 +165,17 @@ TRACK_DROP_MISSES = 5    # forget a track after this many frames without a match
 SHOW_CANDIDATES = bool(_env("SHOW_CANDIDATES", 1, int))
 
 # ── Camera-only range (fallback until the LiDAR gives range along the bearing) ─
-# Height the range math assumes for every confirmed "turkey". Set to the DECOY for the Expo (12-07):
-# with 0.75 the 1 ft decoy read 2.0x too far (3.0 m at 1.5 m, 6.2 m at 3.0 m from the lens); 0.37 m
-# is the effective height those two readings give (the box isn't exactly floor-to-head). Distance
-# is from the LENS (0.146 m behind the robot's front). A real wild turkey: VISION_TURKEY_HEIGHT_M=0.75.
-TURKEY_HEIGHT_M = _env("TURKEY_HEIGHT_M", 0.36, float)   # 12-08: 3-point mean 0.363 (0.375, 0.363, 0.352)
+# Height the range math assumes for every confirmed "turkey": distance = focal length x this / box
+# height in pixels, from the LENS (0.146 m behind the robot's front). Default since 12-12 (his call):
+# a real wild turkey, 0.75 m (W26's assumed bird height). This was 0.36 (the decoy) from 12-07 to 12-12.
+#
+# ── TESTING ON THE DECOY: use 0.36 ───────────────────────────────────────────────────────────────
+# The team's turkey decoy is 1 ft (0.305 m) floor to top of head (Wyatt's tape, 12-07). With 0.75 it
+# reads about 2x too far (3.0 m at a real 1.5 m, 6.2 m at 3.0 m, from the lens). The box isn't exactly
+# floor to head, so the effective height is a bit more than 0.305: 0.37 from those two readings, then
+# a 3-point check on 12-08 gave 0.375, 0.363 and 0.352 (mean 0.363). The Expo ran 0.36, which is what
+# the chase's 1 m hold distance was set against. For decoy tests, either change the default
+# below to 0.36 or start Main.py with VISION_TURKEY_HEIGHT_M=0.36. Change it back for real birds.
+TURKEY_HEIGHT_M = _env("TURKEY_HEIGHT_M", 0.75, float)
 # Camera lens to the robot's front bumper (his tape, 12-07: 5.75 in). The UI distance subtracts it.
 CAMERA_SETBACK_M = _env("CAMERA_SETBACK_M", 0.146, float)

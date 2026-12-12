@@ -229,6 +229,9 @@ async def main(args):
     # wheel odometry on the outdoor lot map, so the fence stopped real chases after ~4 m and
     # refused AUTO. The LiDAR guard and E-stop still apply. --gps real|rtk keeps it; so does the
     # laptop sim profile (its position is the sim's own).
+    # FOR FUTURE TEAMS (12-12): no GPS is wired to the Pi. The RTK receiver (u-blox F9P) was delivered,
+    # but F26 didn't install it; the reader, NTRIP corrections and fix-gated fence are written
+    # (Sensors/RtkGps.py, Sensors/Ntrip.py, --gps rtk) and never run with the receiver.
     fence_off = args.profile == "full" and args.gps == "sim"
     if fence_off and Drivetrain:
         print("[MAIN] Geofence OFF: GPS is simulated (indoors); use --gps real|rtk to enforce it")

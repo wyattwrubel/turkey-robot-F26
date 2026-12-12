@@ -107,8 +107,10 @@ class PositioningDriver:
     def _parse_gps_line(line: str):
         """
         Parse NMEA sentence from BU-353N5 (CP210x, 4800 baud).
-        Note: fix quality checks disabled for indoor testing.
-        Re-enable before outdoor deployment.
+        Note: fix quality checks disabled for indoor testing (W26).
+        Re-enable before outdoor deployment. This is the old BU-353N5 puck's path (--gps real), not
+        the RTK receiver's (--gps rtk, Sensors/RtkGps.py, which gates on its own fix type). As of
+        12-12 no GPS is wired to the Pi; left as W26 had it.
         """
         try:
             msg = pynmea2.parse(line.strip())

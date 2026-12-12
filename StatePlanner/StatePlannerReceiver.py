@@ -165,6 +165,8 @@ class StatePlannerReceiver:
     # sound from Combos.COMBOS. False = W26's chase with CHASE_APPROACH below.
     # 12-07 (his call, building it step by step): combos off. The chase started straight and became
     # the map-free zig-zag below the same day (CHASE_APPROACH); that is what ran at the Expo.
+    # Turn this on to verify F8 (randomized approach/pose/sound). Check first that each combo's
+    # approach works with the map-free chase: StatePlanner/sim_combos.py fails its zig-zag checks (12-12).
     CHASE_RANDOM_COMBOS      = False
     # Chase approach shape (X2) when combos are off: "zigzag" (ZigZag.py) or "straight" (W26).
     CHASE_APPROACH           = "zigzag"   # map-free weave (12-07); "straight" = drive straight at it
@@ -320,6 +322,10 @@ class StatePlannerReceiver:
         # 12-07 (his call): no Scan in AUTO. Turning in place on the floor trips the drive's
         # over-current latch, so every way into Scan (AUTO with no bird, a chase that loses it)
         # goes to the stationary Alert instead. Scan_Routine is kept but nothing in AUTO starts it.
+        # FOR FUTURE TEAMS (12-12, his note): the drive cutoff went 30 -> 40 A on 12-12, so turning in
+        # place may no longer trip it, but that is UNTESTED. Test pivots at 40 A (wheels down, open
+        # area, watch the current log) before putting Scan back into the AUTO cycle. Scan also drives
+        # to waypoints on W26's outdoor map, so it needs a real position (GPS/SLAM) to make sense.
         self._enter_alert(end_of_chase=False)
 
     def _enter_chase(self) -> None:
@@ -434,6 +440,9 @@ class StatePlannerReceiver:
 
             # 12-07 (his call): indoors there is no real position, so the W26 parking-lot zone
             # can't say where the bird is. Any confirmed turkey starts the chase.
+            # FOR FUTURE TEAMS (12-12): W26 only chased a bird whose map position fell inside their
+            # test-lot zone (ZoneChecker, Navigation/Zone.csv). That needs a real robot position (GPS
+            # or SLAM); none is wired as of 12-12. Once one is, remove this line so the zone applies.
             turkey_in_zone = True
 
         if turkey_in_zone:
