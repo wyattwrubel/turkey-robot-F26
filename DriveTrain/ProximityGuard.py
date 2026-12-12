@@ -3,7 +3,7 @@ LiDAR obstacle guard, applied by the drivetrain to every wheel command after the
 no matter which module (planner, MPC) sent the command. MANUAL bypasses it (DriveTrainDriver, 12-07).
 
 All-around stop (S1, since 12-12): anything the LiDAR sees within STOP_M of the robot's body, at any
-angle in its 270 deg view (Clear_m), stops every wheel, forward, reverse and turning in place. It
+angle in its usable view (~226 deg, Clear_m), stops every wheel, forward, reverse and turning in place. It
 lets go once the nearest point is farther than STOP_M + RELEASE_M. A LiDAR that hasn't reported for
 STALE_S stops every wheel too. Before 12-12 only a lane straight ahead counted and only forward
 motion stopped.

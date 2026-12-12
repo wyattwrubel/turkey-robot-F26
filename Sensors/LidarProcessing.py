@@ -12,11 +12,19 @@ import numpy as np
 from config import lidar as cfg
 
 
+def in_view(angles_rad):
+    """True where a sensor-frame angle is inside the usable view (config VIEW_MIN_DEG..VIEW_MAX_DEG)."""
+    deg = np.degrees(np.asarray(angles_rad, dtype=float))
+    return (deg >= cfg.VIEW_MIN_DEG - 1e-9) & (deg <= cfg.VIEW_MAX_DEG + 1e-9)
+
+
 def to_points(ranges_mm, angles_rad, *, mount_x=None, mount_y=None, mount_yaw_deg=None,
               upside_down=None):
     """
-    Valid readings -> (x, y) in the robot frame, metres. Drops Hokuyo error codes and anything
-    outside [MIN_RANGE_M, MAX_RANGE_M], then anything inside the robot's own body box.
+    Valid readings -> (x, y) in the robot frame, metres. Drops readings outside the usable view
+    (VIEW_MIN_DEG..VIEW_MAX_DEG, the sensor's own angles, where the electronics box doesn't block it),
+    Hokuyo error codes and anything outside [MIN_RANGE_M, MAX_RANGE_M], then anything inside the
+    robot's own body box.
     """
     mount_x = cfg.MOUNT_X_M if mount_x is None else mount_x
     mount_y = cfg.MOUNT_Y_M if mount_y is None else mount_y
@@ -25,9 +33,10 @@ def to_points(ranges_mm, angles_rad, *, mount_x=None, mount_y=None, mount_yaw_de
 
     r = np.asarray(ranges_mm, dtype=float) / 1000.0
     a = np.asarray(angles_rad, dtype=float)
+    ok = in_view(a)                       # sensor's own angles: the box sits on the sensor's sides
     if flip:
         a = -a
-    ok = (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
+    ok &= (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
     r, a = r[ok], a[ok] + yaw
     x = mount_x + r * np.cos(a)
     y = mount_y + r * np.sin(a)

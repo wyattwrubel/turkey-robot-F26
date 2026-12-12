@@ -69,16 +69,21 @@ class FakeLidar:
         return mm.astype(int).tolist()
 
 
-SCAN_START_DEG, SCAN_STEP_DEG, SCAN_BINS = -135, 1, 271    # the UI's live view (12-05)
+# The UI's live view (12-05): 1 deg bins over the usable view only (12-12: was the full -135..+135).
+SCAN_STEP_DEG = 1
+SCAN_START_DEG = math.ceil(cfg.VIEW_MIN_DEG)
+SCAN_BINS = math.floor(cfg.VIEW_MAX_DEG) - SCAN_START_DEG + 1
 
 
 def scan_bins(ranges_mm, angles_rad):
-    """The scan for the UI's live LiDAR view: the nearest valid return in each 1 degree bin from
-    -135 (right) to +135 (left), sensor frame, 0 = straight ahead, in cm; 0 = no return there.
+    """The scan for the UI's live LiDAR view: the nearest valid return in each 1 degree bin across
+    the usable view (VIEW_MIN_DEG right to VIEW_MAX_DEG left; was -135..+135 until 12-12), sensor
+    frame, 0 = straight ahead, in cm; 0 = no return there. The page draws its field of view from
+    start_deg and the bin count, so it follows the config.
     271 small ints instead of 1,081 floats, so the page can redraw it up to 30 times a second."""
     r = np.asarray(ranges_mm, dtype=np.float64) / 1000.0
     deg = np.degrees(np.asarray(angles_rad, dtype=np.float64))
-    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
+    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M) & lp.in_view(angles_rad)
     idx = np.floor((deg - SCAN_START_DEG) / SCAN_STEP_DEG + 0.5).astype(int)
     ok &= (idx >= 0) & (idx < SCAN_BINS)
     best = np.full(SCAN_BINS, np.inf)
@@ -97,7 +102,7 @@ def raw_nearest(ranges_mm, angles_rad):
     """
     r = np.asarray(ranges_mm, dtype=np.float64) / 1000.0
     a = np.asarray(angles_rad, dtype=np.float64)
-    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M)
+    ok = np.isfinite(r) & (r >= cfg.MIN_RANGE_M) & (r <= cfg.MAX_RANGE_M) & lp.in_view(a)
     if not ok.any():
         return None, None
     i = int(np.argmin(np.where(ok, r, np.inf)))

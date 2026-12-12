@@ -26,6 +26,15 @@ STEP_MAX   = 1080     # last step (+135 deg)
 STEP_FRONT = 540      # straight ahead of the sensor
 STEPS_PER_REV = 1440  # 0.25 deg per step
 MIN_RANGE_M = 0.10    # below this (and Hokuyo error codes < 20 mm) a reading is dropped
+
+# ── Usable view (12-12, his call): the LiDAR sits against the front electronics box, which blocks
+# both ends of its 270 deg sweep. 200 scans on the robot (~/ME450/test-data/lidar-self-2026-12-12.csv)
+# returned nothing valid in every scan from -135 to -116.5 deg and from +114.75 to +135 deg (sensor
+# frame, + = left). Everything outside VIEW_MIN_DEG..VIEW_MAX_DEG is dropped before the guard and the
+# UI see it (2.5 deg margin past the blocked edges). Re-measure with bench/lidar_bench.py --csv if
+# the LiDAR or the box moves.
+VIEW_MIN_DEG = _env("VIEW_MIN_DEG", -114.0)
+VIEW_MAX_DEG = _env("VIEW_MAX_DEG", 112.0)
 MAX_RANGE_M = 30.0
 
 # ── Mounting (MEASURE on the robot) ──────────────────────────────────────────
@@ -44,10 +53,10 @@ SELF_MARGIN_M      = 0.05   # points this close outside the body box count as th
 # ── Obstacle guard (S1: 0 collisions, >= 1 m clearance) ──────────────────────
 CORRIDOR_MARGIN_M = _env("CORRIDOR_MARGIN_M", 0.15)  # added to the half width each side
 # S1 (">= 1 m clearance"): anything the LiDAR sees within STOP_M of the robot's body, at ANY angle in
-# its 270 deg view, stops every wheel (forward, reverse and turning in place) until it is farther than
+# its usable view (VIEW_MIN_DEG..VIEW_MAX_DEG), stops every wheel (forward, reverse and turning in place) until it is farther than
 # STOP_M + RELEASE_M. Since 12-12 (his call: full angular coverage). Before that only a ~1 m wide lane
 # straight ahead counted, and only forward motion stopped. STOP_M was 1.0 until 12-07, 0.5 until 12-12.
-# Blind spot: the 90 deg behind the sensor, which the robot's own body mostly fills.
+# Blind: the ~134 deg behind the sensor (the box blocks the ends of its sweep, the body the rest).
 STOP_M  = _env("STOP_M", 1.0)
 RELEASE_M = _env("RELEASE_M", 0.10)   # hysteresis: the stop lets go at STOP_M + this
 SLOW_M  = _env("SLOW_M", 2.5)    # forward speed scales down linearly from SLOW_M to STOP_M

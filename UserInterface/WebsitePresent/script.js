@@ -341,8 +341,10 @@ function applyLidar(m) {
 }
 
 // ── Live LiDAR view (12-05) ───────────────────────────────────
-// Top-down, front = up, the dot = the sensor. Faint wedge = the Hokuyo's 270 deg field of view
-// (the 90 deg behind it is blind). Filled shape = free space out to the first return in each
+// Top-down, front = up, the dot = the sensor. Faint wedge = the LiDAR's usable field of view, drawn
+// from the scan itself (start_deg + bin count, Sensors/LidarPublisher.scan_bins), so it follows
+// config/lidar.py VIEW_MIN_DEG..VIEW_MAX_DEG: about -114..+112 since 12-12, where the electronics box
+// blocks both ends of the Hokuyo's 270 deg sweep (it was drawn as a fixed 270 deg until then). Filled shape = free space out to the first return in each
 // 1 deg direction (the bright return dots were removed 12-07, his call). Directions with no
 // return inside the view are drawn out to the edge. Redrawn on every scan, up to 30 a second. Scan angles: 0 = straight ahead, + = left (Sensors/
 // LidarPublisher.scan_bins). Click the box to change the range shown.
@@ -373,12 +375,16 @@ function drawLidar() {
   }
   const fresh = _lidarScan && Date.now() - _lidarMs < LIDAR_STALE_MS
 
-  // field of view: 270 deg wedge, front up (canvas angles: 0 = +x, clockwise)
-  g.beginPath(); g.moveTo(cx, cy)
-  g.arc(cx, cy, R, (-90 - 135) * Math.PI / 180, (-90 + 135) * Math.PI / 180)
-  g.closePath()
-  g.fillStyle = 'rgba(0,212,255,0.05)'; g.fill()
-  g.strokeStyle = 'rgba(0,212,255,0.25)'; g.lineWidth = 1; g.stroke()
+  // field of view from the last scan (+ deg = left), front up (canvas angles: 0 = +x, clockwise)
+  if (_lidarScan) {
+    const s = _lidarScan
+    const lo = s.start_deg, hi = s.start_deg + (s.r_cm.length - 1) * s.step_deg
+    g.beginPath(); g.moveTo(cx, cy)
+    g.arc(cx, cy, R, (-90 - hi) * Math.PI / 180, (-90 - lo) * Math.PI / 180)
+    g.closePath()
+    g.fillStyle = 'rgba(0,212,255,0.05)'; g.fill()
+    g.strokeStyle = 'rgba(0,212,255,0.25)'; g.lineWidth = 1; g.stroke()
+  }
 
   // range rings at 1/4, 1/2, 3/4 of the view
   g.strokeStyle = 'rgba(255,255,255,0.08)'
