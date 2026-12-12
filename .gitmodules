@@ -1,3 +1,5 @@
 [submodule "casadi"]
 	path = casadi
 	url = https://github.com/casadi/casadi.git
+	# The Pi builds CasADi inside the submodule (the MPC dependency), so its worktree is always dirty.
+	ignore = dirty

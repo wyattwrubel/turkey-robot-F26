@@ -122,7 +122,15 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
   ws = new WebSocket(`${proto}://${location.host}/ws`)
 
-  ws.onopen    = ()  => { wsReady = true;  _startHeartbeat(); _resendSpeed() }
+  ws.onopen    = ()  => {
+    wsReady = true;  _startHeartbeat(); _resendSpeed()
+    // After a drop (12-12; seen 12-08 and 12-09 when the Ethernet link went down for 2-6 s) the
+    // websocket comes back on its own but the camera's MJPEG request is dead, and the watchdog below
+    // can't tell, since vision messages over the websocket count as "camera alive". So every
+    // reconnect asks for a fresh camera stream too. The first connect skips it (_initCamera did it).
+    if (_wsOpenedBefore && _camImg) _reloadCamImg(_camImg)
+    _wsOpenedBefore = true
+  }
   ws.onclose   = ()  => { wsReady = false; _stopHeartbeat(); setTimeout(connect, 1000) }
   ws.onmessage = (e) => {
     try   { handle(JSON.parse(e.data)) }
@@ -922,6 +930,9 @@ function _applyEstopUI(estopped) {
 // CAMERA — MJPEG via <img> (dedicated HTTP connection,
 // completely separate from the WebSocket)
 // ═══════════════════════════════════════════════
+let _camImg = null            // the camera <img>, so a websocket reconnect can reload it (12-12)
+let _wsOpenedBefore = false   // true after the first websocket open
+
 function _initCamera() {
   const container = document.getElementById('cam-ph')?.parentElement
   if (!container) return
@@ -931,6 +942,7 @@ function _initCamera() {
   img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;'
   img.alt = ''
   container.appendChild(img)
+  _camImg = img
   document.getElementById('cam-ph').style.display = 'none'
 
   // ── SIGNAL LOST overlay ────────────────────────────────────
