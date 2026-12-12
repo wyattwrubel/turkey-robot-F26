@@ -7,6 +7,7 @@ __pycache__/
 DriveTrain/Encoder/*.csv
 Sensors/AccelReadings/*.csv
 hailort.log
+test-logs/
 
 # CasADi's compiled build (the MPC dependency); rebuilt from casadi/ on the Pi
 casadi/build/

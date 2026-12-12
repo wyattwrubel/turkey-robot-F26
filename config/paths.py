@@ -19,6 +19,7 @@ GEOFENCE_JSON = REPO_ROOT / "Navigation" / "geofence.json"
 NAV_LOG_DIR     = REPO_ROOT / "Navigation" / "logs"
 ENCODER_LOG_DIR = REPO_ROOT / "DriveTrain" / "Encoder"
 IMU_LOG_DIR     = REPO_ROOT / "Sensors" / "AccelReadings"
+TEST_LOG_DIR    = REPO_ROOT / "test-logs"     # verification-test logs (TestLog.py, 12-12)
 
 # Assets and dependencies
 AUDIO_DIR  = REPO_ROOT / "Canine" / "AudioFiles"

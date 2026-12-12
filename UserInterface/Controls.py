@@ -42,6 +42,7 @@ import math
 from fastapi import WebSocket
 
 from Robot import Robot
+import TestLog
 
 # Normalised direction vectors [left_motor, right_motor] for each drive key.
 # Speed limit scaling is applied before publishing.
@@ -52,6 +53,12 @@ KEY_DIRECTIONS = {
     "d": ( 1, -1),   # turn right
 }
 
+
+
+def _estop_log():
+    """S3 verification log (TestLog.py, 12-12): E-STOP presses, heartbeat timeouts, resets.
+    was_estopped = whether the robot was already stopped when the event came in."""
+    return TestLog.get("estop", ["event", "was_estopped", "last_heartbeat_unix"])
 
 class PanelControls:
 
@@ -147,10 +154,12 @@ class PanelControls:
 
         # ── Safety ───────────────────────────────────────────────
         elif msg_type == "estop":
+            _estop_log().row("estop_button", self._robot._estop, "")   # S3 test log (12-12)
             self._robot.estop_engage()
             await self._pub_estop()
 
         elif msg_type == "estop_reset":
+            _estop_log().row("estop_reset", self._robot._estop, "")
             self._robot.estop_release()
             # Stays in manual, unless this profile can't drive and E-stop interrupted AUTO.
             if self._resume_auto_after_estop and self._robot.was_auto_at_estop:

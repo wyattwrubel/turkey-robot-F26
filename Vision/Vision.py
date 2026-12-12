@@ -72,6 +72,7 @@ import contextlib
 import json
 import math
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -81,6 +82,7 @@ from websockets.server import WebSocketServerProtocol
 # ── Settings ─────────────────────────────────────────────────────────────────
 # Camera, model and confirmation settings live in Vision/config.py (contract C9).
 from Vision import config as vcfg
+import TestLog
 
 VIDEO_PORT   = 8765
 CAMERA_REOPEN_S = 1.0   # failed reads for this long -> release and reopen the camera
@@ -141,6 +143,12 @@ class VisionObject:
         self._camera_model = None
         self._det_executor = None
         self.stats        = {"fps": 0.0, "infer_ms": 0.0, "frames": 0, "confirmed": 0}
+        # F4 test log (TestLog.py): t_unix = after the model and confirmer ran on the frame,
+        # frame_t_unix = when the frame came off the camera, turkey_boxes = this frame's raw turkey
+        # boxes, confirmed = confirmed turkeys after this frame
+        self._frame_log = TestLog.get("vision_frames", [
+            "frame_t_unix", "frame", "turkey_boxes", "max_turkey_conf", "confirmed", "persons",
+            "infer_ms"])
 
         self._robot_pose      = np.array([0.0, 0.0, 0.0])
         self._robot_pose_lock = threading.Lock()
@@ -476,6 +484,7 @@ class VisionObject:
         Publishes every frame, empty lists included, so the planner's lost-visual timer works.
         The frame never leaves memory (S4)."""
         t_capture = loop.time()
+        t_frame = time.time()                 # wall clock, for the F4 test log (TestLog.py)
         dets, info = await loop.run_in_executor(self._det_executor, self._detector, frame)
         h, w = frame.shape[:2]
 
@@ -484,6 +493,10 @@ class VisionObject:
         humans  = [d for d in dets if d.name == "person"]
         self._confirmer.update(turkeys, w, persons=humans)
         confirmed = self._confirmer.confirmed_tracks()
+        # F4 verification log (12-12): one row per frame, numbers only (S4)
+        self._frame_log.row(f"{t_frame:.3f}", self.stats["frames"] + 1, len(turkeys),
+                            f"{max((d.conf for d in turkeys), default=0.0):.3f}",
+                            len(confirmed), len(humans), f"{info['infer_ms']:.1f}")
 
         cam = self._camera_model
         turkey_local, confidence, ranges, overlay = [], [], [], []

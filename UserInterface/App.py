@@ -6,6 +6,7 @@ import asyncio
 import json
 import sys
 import os
+import time
 import numpy as np
 
 sys.path.append(os.path.dirname(__file__))
@@ -22,7 +23,7 @@ from Robot       import Robot
 from Camera      import PanelCamera
 from Zonemap     import PanelMap
 from Diagnostics import PanelDiagnostics
-from Controls    import PanelControls
+from Controls    import PanelControls, _estop_log
 import HardwareProbe
 
 from config.paths import ZONE_CSV, WAYPOINTS_CSV
@@ -141,6 +142,9 @@ class CDSControlServer:
 
             if not self.robot.check_heartbeat() and not self.robot._estop:
                 print("[UI WATCHDOG] Heartbeat timeout — engaging estop")
+                # S3 test log (12-12): when the page last checked in, on the wall clock
+                last = time.time() - (time.monotonic() - self.robot._last_heartbeat)
+                _estop_log().row("heartbeat_timeout", False, f"{last:.3f}")
                 self.robot.estop_engage()
                 await self.controls._pub_estop()
 
