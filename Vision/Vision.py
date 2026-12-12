@@ -155,6 +155,13 @@ class VisionObject:
             "frame_t_unix", "frame", "turkey_boxes", "max_turkey_conf", "confirmed", "persons",
             "infer_ms", "frame_change"])
         self._prev_small = None
+        # F5 / Perception Test 3 / F1 pixel-size log (12-12): one row per object per frame.
+        # kind: turkey_box (raw model box, before confirming), turkey_confirmed, person.
+        # bearing from the robot's straight-ahead (+ = left); range from the lens and from the
+        # front bumper, by box height vs TURKEY_HEIGHT_M (blank for people: that math assumes a bird).
+        self._object_log = TestLog.get("vision_objects", [
+            "frame", "kind", "bearing_deg", "range_lens_m", "range_front_m", "conf", "box_h_px",
+            "box_cx_px"])
 
         self._robot_pose      = np.array([0.0, 0.0, 0.0])
         self._robot_pose_lock = threading.Lock()
@@ -509,6 +516,16 @@ class VisionObject:
                             f"{max((d.conf for d in turkeys), default=0.0):.3f}",
                             len(confirmed), len(humans), f"{info['infer_ms']:.1f}",
                             change)
+        frame_no = self.stats["frames"] + 1
+        for kind, objs in (("turkey_box", turkeys), ("turkey_confirmed", confirmed), ("person", humans)):
+            for o in objs:
+                x1, y1, x2, y2 = o.box
+                _, _, b, r = self._camera_model.locate(o.box)
+                ranged = kind != "person"
+                self._object_log.row(frame_no, kind, f"{math.degrees(b):.2f}",
+                                     f"{r:.3f}" if ranged else "",
+                                     f"{max(r - vcfg.CAMERA_SETBACK_M, 0.0):.3f}" if ranged else "",
+                                     f"{o.conf:.3f}", f"{y2 - y1:.1f}", f"{(x1 + x2) / 2:.1f}")
 
         cam = self._camera_model
         turkey_local, confidence, ranges, overlay = [], [], [], []

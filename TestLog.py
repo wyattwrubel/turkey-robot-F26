@@ -4,6 +4,12 @@ frames, only numbers (S4). One file per run per log, in test-logs/ at the repo r
 
   vision_frames_<date>_<time>.csv   F4 (detect-to-confirm time): one row per processed camera frame
   estop_<date>_<time>.csv           S3 (stop time): one row per E-STOP press, heartbeat timeout, reset
+  vision_objects_<date>_<time>.csv  F5 (distance + bearing error), Perception Test 3 (was a person
+                                    called a turkey), F1 pixel size: one row per object per frame
+                                    (raw turkey boxes, confirmed turkeys, people), joined to
+                                    vision_frames by the frame column
+  lidar_<date>_<time>.csv           S1/F6 (clearance, speed vs obstacle distance): one row per scan
+  battery_<date>_<time>.csv         D1 (60 min on one charge): drivetrain battery volts every 5 s
 
 Every row starts with two clocks:
   t_unix   seconds since 1970 (time.time()), for math between files

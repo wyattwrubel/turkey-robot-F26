@@ -10,6 +10,7 @@ from datetime import datetime
 
 from config.paths import ENCODER_LOG_DIR
 from DriveTrain.ProximityGuard import ProximityGuard
+import TestLog
 from config import heading as hcfg
 
 
@@ -97,6 +98,7 @@ class MotorDriver:
     ReadMotorDataPeriod = 0.05
     UpdateMotorPeriod   = 0.1
     ReadCurrentPeriod   = 0.1
+    BatteryLogPeriod    = 5.0    # s between drivetrain battery reads for the D1 test log (12-12)
     SlipPublishPeriod   = 1.0   # kept for external compatibility; no-op
 
     # -- Safety limits -------------------------------------------------
@@ -165,6 +167,9 @@ class MotorDriver:
         self.UI_lock         = False
         self.fault           = None    # reason string once a drive fault latches (S2)
         self.Proximity       = ProximityGuard(enabled=False)   # Main.py enables it with a LiDAR
+        self._lidar_log      = TestLog.get("lidar", [
+            "clear_m", "clear_bearing_deg", "front_m", "raw_nearest_m", "raw_bearing_deg", "guard",
+            "mode", "cmd_v_l", "cmd_v_r"])
         self._guard_state    = None
         self._over_count     = [0, 0, 0, 0]
         self._fail_count     = [0, 0, 0, 0]
@@ -267,7 +272,16 @@ class MotorDriver:
         if self.SimulatedData:
             return
         t0 = time.time()
+        t_batt = 0.0
+        batt_log = TestLog.get("battery", ["fl_V", "fr_V", "rl_V", "rr_V"])
         while self.running:
+            if time.time() - t_batt >= self.BatteryLogPeriod:      # D1 test log (12-12)
+                t_batt = time.time()
+                try:
+                    volts = self.DCDriver.ReadBatteryVoltage()
+                    batt_log.row(*["" if v is None else f"{v:.1f}" for v in volts])
+                except Exception as e:                        # noqa: BLE001 -- a log must never stop the drive
+                    print(f"[LOG  ] battery read failed: {e}")
             currents = self.DCDriver.ReadMotorCurrent()
             if self._current_writer is not None:
                 self._current_writer.writerow(
@@ -597,6 +611,14 @@ class MotorDriver:
     async def LidarReceiver(self, data):
         """LiDAR summaries (Sensors/LidarPublisher.py) feed the obstacle guard."""
         self.Proximity.update(data)
+        # S1/F6 test log (12-12): one row per scan. clear_m = nearest point to the body box, any
+        # angle (the 1 m stop); front_m = nearest in the lane ahead; raw = straight from the sensor.
+        # guard = the guard's state at the last drive tick; cmd_v_* = what the wheels were last sent
+        # (measured wheel speeds are in the encoder log).
+        self._lidar_log.row(data.get("Clear_m"), data.get("ClearBearing_deg"), data.get("Front_m"),
+                            data.get("NearestRaw_m"), data.get("NearestRawBearing_deg"),
+                            self.Proximity.state, "manual" if self.UI_lock else "auto",
+                            f"{self._current_speeds[0]:.3f}", f"{self._current_speeds[1]:.3f}")
 
     async def UpdateMotorSpeeds(self):
         """

@@ -114,6 +114,7 @@ class DC_Driver:
     _CMD_READ_CURRENTS  = 49   # read M1+M2 currents
     _CMD_SET_TIMEOUT    = 14   # set serial timeout, 1 byte in 100 ms units (0-25.5 s)
     _CMD_GET_TIMEOUT    = 15   # read serial timeout
+    _CMD_READ_MAIN_BATT = 24   # read main battery voltage, tenths of a volt (12-12, D1 test log)
 
     # -- Serial timeout (S2) -------------------------------------------
     serial_timeout_s     = 0.5   # motors stop if no serial bytes for this long
@@ -274,9 +275,27 @@ class DC_Driver:
 
         return [fl, fr, rl, rr]
 
+    def ReadBatteryVoltage(self):
+        """Main battery voltage at each controller, [fl, fr, rl, rr] in volts (None if a read
+        failed). Read-only; for the D1 endurance log (12-12)."""
+        return [self._ReadBattery(s) for s in (self._ser_fl, self._ser_fr, self._ser_rl, self._ser_rr)]
+
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
+
+    def _ReadBattery(self, ser: serial.Serial):
+        """Main battery voltage from one RoboClaw (cmd 24): [addr, 24, CRC] -> [volts x10 (2), CRC (2)]."""
+        req_bytes = bytes([self._ADR, self._CMD_READ_MAIN_BATT])
+        crc       = self._crc16(req_bytes)
+        ser.reset_input_buffer()
+        ser.write(req_bytes + bytes([crc >> 8, crc & 0xFF]))
+        response = ser.read(4)
+        if len(response) < 4:
+            return None
+        if int.from_bytes(response[2:4], byteorder='big') != self._crc16(req_bytes + response[:2]):
+            return None
+        return int.from_bytes(response[0:2], byteorder='big') / 10.0
 
     def _DutyZero(self, ser: serial.Serial) -> None:
         """
