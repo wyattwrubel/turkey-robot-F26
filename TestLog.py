@@ -12,9 +12,12 @@ Every row starts with two clocks:
 Both come from the Pi's clock, which keeps time on its RTC battery since 12-12.
 
 How each test uses them:
-  F4  first row with turkey_boxes > 0 (the model first sees the decoy) to the first row after it
-      with confirmed > 0. The time the decoy came into view is only as good as the model seeing it;
-      a phone video of the board can cross-check that moment.
+  F4  start = the frame_change spike when the board is pulled off the decoy (frame_t_unix of the
+      first frame whose changed-pixel count jumps well above the quiet baseline, which sits near 0), end = t_unix of the first row after it with
+      confirmed > 0. frame_change comes from the picture itself, not the model, so missed frames
+      after the decoy appears are counted. The board starts moving a beat before the decoy is fully
+      visible, so this reads slightly slow (the safe direction). turkey_boxes shows when the model
+      first saw it, which splits the time into "model noticing" and "confirming".
   S3  an estop row's t_unix (button: when the robot received the press; heartbeat timeout: the
       last_heartbeat_unix column, when the page last checked in) to the first encoder-log row after
       it where v_l_ms and v_r_ms are both ~0.

@@ -146,9 +146,15 @@ class VisionObject:
         # F4 test log (TestLog.py): t_unix = after the model and confirmer ran on the frame,
         # frame_t_unix = when the frame came off the camera, turkey_boxes = this frame's raw turkey
         # boxes, confirmed = confirmed turkeys after this frame
+        # frame_change = how many pixels changed a lot since the last frame (of 19,200 in a 160x120
+        # grayscale copy, each by more than 25 of 255): the F4 start signal. Pulling the board off
+        # the decoy makes it spike, independent of the model; camera noise and small auto-exposure
+        # shifts stay near 0. A whole-frame average was tried first and was too weak: a board at 7 m
+        # covers only a small patch of the picture (12-12).
         self._frame_log = TestLog.get("vision_frames", [
             "frame_t_unix", "frame", "turkey_boxes", "max_turkey_conf", "confirmed", "persons",
-            "infer_ms"])
+            "infer_ms", "frame_change"])
+        self._prev_small = None
 
         self._robot_pose      = np.array([0.0, 0.0, 0.0])
         self._robot_pose_lock = threading.Lock()
@@ -485,6 +491,11 @@ class VisionObject:
         The frame never leaves memory (S4)."""
         t_capture = loop.time()
         t_frame = time.time()                 # wall clock, for the F4 test log (TestLog.py)
+        small = cv2.cvtColor(cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA),
+                             cv2.COLOR_BGR2GRAY).astype(np.int16)
+        change = 0 if self._prev_small is None else int(np.count_nonzero(
+            np.abs(small - self._prev_small) > 25))
+        self._prev_small = small
         dets, info = await loop.run_in_executor(self._det_executor, self._detector, frame)
         h, w = frame.shape[:2]
 
@@ -496,7 +507,8 @@ class VisionObject:
         # F4 verification log (12-12): one row per frame, numbers only (S4)
         self._frame_log.row(f"{t_frame:.3f}", self.stats["frames"] + 1, len(turkeys),
                             f"{max((d.conf for d in turkeys), default=0.0):.3f}",
-                            len(confirmed), len(humans), f"{info['infer_ms']:.1f}")
+                            len(confirmed), len(humans), f"{info['infer_ms']:.1f}",
+                            change)
 
         cam = self._camera_model
         turkey_local, confidence, ranges, overlay = [], [], [], []
