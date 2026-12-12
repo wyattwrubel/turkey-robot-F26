@@ -2,9 +2,9 @@
 LiDAR settings (Hokuyo UTM-30LX on USB). One place for every number the LiDAR code uses.
 
 Robot frame: x forward, y left, origin at the robot's centre, metres. Bearing + = left (same as
-the camera, contract C2). The MEASURE values are placeholders until someone measures them on the
-robot with a tape: they set where the robot's own body is (so the LiDAR doesn't see the wheels as
-obstacles) and where "the front of the robot" is for the 0.5 m stop.
+the camera, contract C2). The mounting and body numbers below are Wyatt's tape measurements
+(12-07 and 12-12): they set where the robot's own body is (so the LiDAR doesn't see the wheels as
+obstacles) and the body box the 1 m stop is measured from. Re-measure if the LiDAR or body changes.
 """
 
 import os
@@ -37,17 +37,20 @@ VIEW_MIN_DEG = _env("VIEW_MIN_DEG", -114.0)
 VIEW_MAX_DEG = _env("VIEW_MAX_DEG", 112.0)
 MAX_RANGE_M = 30.0
 
-# ── Mounting (MEASURE on the robot) ──────────────────────────────────────────
-MOUNT_X_M     = _env("MOUNT_X_M", 0.35)     # MEASURE: sensor centre ahead of the robot centre
-MOUNT_Y_M     = _env("MOUNT_Y_M", 0.0)      # MEASURE: + = left of centre
+# ── Mounting (his tape, 12-12) ───────────────────────────────────────────────
+MOUNT_X_M     = _env("MOUNT_X_M", 0.454)    # sensor centre ahead of the robot centre: 19.375 - 1.5 =
+                                            # 17.875 in (0.35 placeholder until 12-12)
+MOUNT_Y_M     = _env("MOUNT_Y_M", 0.0)      # + = left of centre; on the centre line (no offset given)
 MOUNT_YAW_DEG = _env("MOUNT_YAW_DEG", 0.0)  # sensor's 0 deg vs the robot's forward, + = left
 UPSIDE_DOWN   = _env("UPSIDE_DOWN", 0, int) == 1   # mounted cable-up / flipped: mirrors left-right
 
-# ── Robot body (MEASURE) ─────────────────────────────────────────────────────
+# ── Robot body (his tape: front 12-07, rear and width 12-12) ─────────────────
 ROBOT_FRONT_X_M    = _env("ROBOT_FRONT_X_M", 0.492)   # front-most point: 19.375 in, centre to front
                                                       # (his tape, 12-07; 0.40 placeholder until 12-12)
-ROBOT_REAR_X_M     = _env("ROBOT_REAR_X_M", -0.40)    # MEASURE
-ROBOT_HALF_WIDTH_M = _env("ROBOT_HALF_WIDTH_M", 0.35) # MEASURE: half the widest width (wheels)
+ROBOT_REAR_X_M     = _env("ROBOT_REAR_X_M", -0.492)   # back-most point: 19.375 in, centre to back
+                                                      # (-0.40 placeholder until 12-12)
+ROBOT_HALF_WIDTH_M = _env("ROBOT_HALF_WIDTH_M", 0.318) # centre to the widest side: 12.5 in
+                                                      # (0.35 placeholder until 12-12)
 SELF_MARGIN_M      = 0.05   # points this close outside the body box count as the robot itself
 
 # ── Obstacle guard (S1: 0 collisions, >= 1 m clearance) ──────────────────────
