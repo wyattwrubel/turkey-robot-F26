@@ -12,8 +12,11 @@ Every row starts with two clocks:
 Both come from the Pi's clock, which keeps time on its RTC battery since 12-12.
 
 How each test uses them:
-  F4  start = the frame_change spike when the board is pulled off the decoy (frame_t_unix of the
-      first frame whose changed-pixel count jumps well above the quiet baseline, which sits near 0), end = t_unix of the first row after it with
+  F4  procedure: board over the decoy, everyone still for ~2 s, one quick pull, wait for the
+      confirmed turkey, cover again. start = the first frame of the frame_change burst that follows
+      >= 1 s of quiet (counts near 0) and leads into the decoy's first sighting: the pull
+      (frame_t_unix of that frame). Moving while the decoy is hidden, or after the pull, doesn't
+      matter; end = t_unix of the first row after it with
       confirmed > 0. frame_change comes from the picture itself, not the model, so missed frames
       after the decoy appears are counted. The board starts moving a beat before the decoy is fully
       visible, so this reads slightly slow (the safe direction). turkey_boxes shows when the model
