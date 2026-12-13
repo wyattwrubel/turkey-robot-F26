@@ -4,7 +4,8 @@ Vision/Vision.py
 Drop-in replacement for the original VisionObject.
 Hosts two WebSocket servers that the laptop connects to:
 
-    ws://0.0.0.0:8765   /video      — Pi streams raw frames out to all clients;
+    ws://0.0.0.0:8765   /video      — Pi streams raw frames out to all clients (ONLY with the laptop
+                                      backend since 12-13; closed when detection runs on the robot);
                                       laptop sends bounding-box detection JSON back
                                       on the same socket. Pi draws boxes on every
                                       outgoing frame using the last known detections,
@@ -354,10 +355,12 @@ class VisionObject:
     async def _async_main(self):
         self._video_lock = asyncio.Lock()
 
-        tasks = [
-            self._start_detection_server(),
-            self._start_video_server(),
-        ]
+        tasks = [self._start_detection_server()]
+        # W26's frame stream (port 8765) only feeds the laptop-side detector. With detection on the
+        # robot it stays closed, so the UI's own /camera view is the only way frames leave the robot
+        # (12-13, his call, after the S4 privacy check). A fallback to the laptop path opens it then.
+        if not self.InProcess:
+            tasks.append(self._start_video_server())
         if not self.Simulated:
             tasks.append(self._camera_loop())
 
@@ -388,6 +391,7 @@ class VisionObject:
                     raise RuntimeError("VISION_REQUIRE_DETECTOR=1 and the in-process detector "
                                        f"failed to load: {type(e).__name__}: {e}") from e
                 self.InProcess = False
+                asyncio.ensure_future(self._start_video_server())   # the laptop detector needs frames
 
         period = 1.0 / CAMERA_FPS
         loop   = asyncio.get_event_loop()
