@@ -85,6 +85,7 @@ class Robot:
         self._last_heartbeat = time.monotonic()
         self.HEARTBEAT_TIMEOUT = 1.0   # seconds
         self._auto_ever_engaged = False
+        self._heartbeat_seen    = False   # 12-13: the watchdog arms on the page's first heartbeat
         self.was_auto_at_estop  = False   # set by estop_engage; read by Controls on RESET
 
     # ── Sensors ───────────────────────────────────────────────
@@ -171,10 +172,14 @@ class Robot:
 
     def heartbeat(self):
         self._last_heartbeat = time.monotonic()
+        self._heartbeat_seen = True
 
     def check_heartbeat(self) -> bool:
-        """Only active after auto mode has been engaged at least once."""
-        if not self._auto_ever_engaged:
+        """False once the page has gone quiet for HEARTBEAT_TIMEOUT (the App's watchdog then E-stops).
+        Armed from the page's first heartbeat, in MANUAL or AUTO (12-13, S3 test: until then it armed
+        only after AUTO had been engaged once, so in a MANUAL-only run closing the tab left the robot
+        driving on its last command at 2 m/s). Before any page has connected there is nothing to lose."""
+        if not (self._heartbeat_seen or self._auto_ever_engaged):
             return True
         return (time.monotonic() - self._last_heartbeat) < self.HEARTBEAT_TIMEOUT
 

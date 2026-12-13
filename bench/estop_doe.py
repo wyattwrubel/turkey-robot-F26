@@ -14,6 +14,9 @@ You drive from the UI page in MANUAL as usual. The stop time itself comes from t
            Then reopen the page if you closed it, and press RESET. Resumable.
   analyze  fetch the robot logs, match each E-stop to its trial window, and time it.
 
+Starting over (12-13): move trials.csv out of the test folder (and old estop logs on the Pi into a
+subfolder of test-logs/); the next `run` starts again at trial 1 of the same order.
+
   ../.venv-mac/bin/python bench/estop_doe.py run [--wheels down|up]
   ../.venv-mac/bin/python bench/estop_doe.py analyze
 
@@ -120,9 +123,15 @@ async def cmd_run_async(a):
 
 
 def fetch(out):
+    """Fresh copies every time: raw/ is emptied first, then the Pi's estop logs (test-logs/ top level only;
+    older runs are moved into subfolders there) and its 3 newest encoder logs are copied in."""
     raw = out / "raw"; raw.mkdir(exist_ok=True)
-    for pat in ("test-logs/estop_*.csv", "DriveTrain/Encoder/encoder_log_*.csv"):
-        subprocess.run(["scp", "-q", f"turkeybot:{PI_DIR}/{pat}", str(raw)], check=False)
+    for old in raw.glob("*.csv"):
+        old.unlink()
+    newest = subprocess.run(["ssh", "turkeybot", f"ls -t {PI_DIR}/DriveTrain/Encoder/encoder_log_*.csv | head -3"],
+                            capture_output=True, text=True).stdout.split()
+    for src in [f"{PI_DIR}/test-logs/estop_*.csv"] + newest:
+        subprocess.run(["scp", "-q", f"turkeybot:{src}", str(raw)], check=False)
     return raw
 
 
