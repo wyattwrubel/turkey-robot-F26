@@ -12,7 +12,7 @@ robot's FRONT bumper (meta.range_m). It sends nothing and moves nothing. Start t
            and it picks up where it stopped.
   analyze  per-spot and overall distance error (m and %) and bearing error vs F5, plus summary.csv.
 
-  ../.venv-mac/bin/python bench/f5_range_doe.py run [--host 192.168.10.2]
+  ../.venv-mac/bin/python bench/f5_range_doe.py run [--host 192.168.10.2] [--sides CL]
   ../.venv-mac/bin/python bench/f5_range_doe.py analyze
 
 F5 (revised V&V plan): distance error <= 0.5 m or 10% of the distance, whichever is larger; bearing
@@ -108,8 +108,12 @@ async def cmd_run_async(a):
     print("waiting for the robot's vision feed (is Main.py running with --decoy?) ...")
     while feed.t == 0.0:
         await asyncio.sleep(0.1)
-    todo = deque(r for r in order if r["trial"] not in done)
-    print(f"{len(done)} trials done, {len(todo)} to go. At each prompt: Enter = go, s = skip to the end, q = quit.")
+    sides = set(a.sides.upper())
+    todo = deque(r for r in order if r["trial"] not in done and r["spot"][-1] in sides)
+    later = sum(1 for r in order if r["trial"] not in done and r["spot"][-1] not in sides)
+    print(f"{len(done)} trials done, {len(todo)} to go this session (sides {''.join(sorted(sides))})"
+          + (f", {later} left for later on the other sides" if later else "")
+          + ". At each prompt: Enter = go, s = skip to the end, q = quit.")
     new = not results.exists()
     with results.open("a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
@@ -197,6 +201,8 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run"); r.add_argument("--host", default="192.168.10.2")
     r.add_argument("--port", type=int, default=8000)
+    r.add_argument("--sides", default="LCR", help="only these spot sides this session, e.g. CL (12-13: "
+                   "no room for R); the rest stay in the order for a later run")
     sub.add_parser("analyze")
     a = ap.parse_args()
     if a.cmd == "run":
