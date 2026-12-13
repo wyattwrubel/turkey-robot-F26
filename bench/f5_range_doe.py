@@ -37,6 +37,13 @@ def allowed_m(d):
     return max(0.5, 0.10 * d)
 
 
+def truth_m(out_m, side_m):
+    """Straight-line distance from the front-centre of the bumper to the decoy. The robot reports a
+    straight-line distance (box height), so an off-centre spot "7 m out" is 7.47 m away, not 7. Scoring
+    against the forward distance alone (as this tool did until 12-13) made every L/R spot read ~6% long."""
+    return math.hypot(out_m, side_m)
+
+
 class Feed:
     """Latest confirmed turkeys from the UI websocket: bearing (deg), front distance (m), confidence."""
     def __init__(self):
@@ -136,15 +143,16 @@ async def cmd_run_async(a):
                 print(f"  NOT confirmed within {SETTLE_S:.0f} s. Enter keeps it as a real miss; r = redo if the setup was off.")
                 row.update(detected=0)
             else:
-                de, be = m["dist"] - d, m["bear"] - ang
-                dp, bp = abs(de) <= allowed_m(d), abs(be) <= 2.5
+                tl = truth_m(d, off)
+                de, be = m["dist"] - tl, m["bear"] - ang
+                dp, bp = abs(de) <= allowed_m(tl), abs(be) <= 2.5
                 row.update(detected=1, reported_dist_front_m=round(m["dist"], 3), dist_err_m=round(de, 3),
-                           dist_err_pct=round(de / d * 100, 1), dist_pass=int(dp),
+                           dist_err_pct=round(de / tl * 100, 1), dist_pass=int(dp),
                            reported_bearing_deg=round(m["bear"], 2), bearing_err_deg=round(be, 2),
                            bearing_pass=int(bp), dist_sd_m=round(m["dist_sd"], 3),
                            bearing_sd_deg=round(m["bear_sd"], 2), n_samples=m["n"],
                            frames_not_one=m["not_one"], conf=round(m["conf"], 3))
-                print(f"  distance {m['dist']:.2f} m (true {d:g}, {de:+.2f} m = {de / d * 100:+.0f}%) "
+                print(f"  distance {m['dist']:.2f} m (true {tl:.2f} straight-line, {de:+.2f} m = {de / tl * 100:+.0f}%) "
                       f"{'PASS' if dp else 'FAIL'} | bearing {m['bear']:+.1f} deg (true {ang:+.0f}, {be:+.1f}) "
                       f"{'PASS' if bp else 'FAIL'} | conf {m['conf']:.2f}")
                 if m["not_one"]:
@@ -161,38 +169,60 @@ async def cmd_run_async(a):
 
 
 def cmd_analyze(a):
+    """Rescores every trial from its reported distance and its spot (straight-line truth), so rows
+    logged before 12-13's scoring fix come out right too. Writes results_scored.csv and summary.csv."""
     out = Path(a.out).expanduser()
     if not (out / "results.csv").exists():
         sys.exit(f"no results yet in {out}: run `run` first")
+    order = {r["trial"]: r for r in csv.DictReader((out / "trial_order.csv").open())}
     rows = list(csv.DictReader((out / "results.csv").open()))
-    hit = [r for r in rows if r["detected"] == "1"]
-    print(f"{len(rows)} trials, {len(hit)} confirmed, {len(rows) - len(hit)} missed\n")
+    scored = []
+    for r in rows:
+        o = order[r["trial"]]
+        d, off, ang = float(o["dist_front_m"]), float(o["side_offset_m (+ = robot left)"]), float(o["angle_deg"])
+        tl = truth_m(d, off)
+        x = dict(trial=r["trial"], spot=r["spot"], out_m=d, side_m=off, true_dist_m=round(tl, 3),
+                 true_bearing_deg=ang, detected=r["detected"])
+        if r["detected"] == "1":
+            rep, bear = float(r["reported_dist_front_m"]), float(r["reported_bearing_deg"])
+            x.update(reported_dist_m=rep, dist_err_m=round(rep - tl, 3), dist_err_pct=round((rep - tl) / tl * 100, 1),
+                     allowed_m=round(allowed_m(tl), 3), dist_pass=int(abs(rep - tl) <= allowed_m(tl)),
+                     reported_bearing_deg=bear, bearing_err_deg=round(bear - ang, 2),
+                     bearing_pass=int(abs(bear - ang) <= 2.5), dist_sd_m=r["dist_sd_m"], clock=r["clock"])
+        scored.append(x)
+    cols = ["trial", "spot", "out_m", "side_m", "true_dist_m", "true_bearing_deg", "detected", "reported_dist_m",
+            "dist_err_m", "dist_err_pct", "allowed_m", "dist_pass", "reported_bearing_deg", "bearing_err_deg",
+            "bearing_pass", "dist_sd_m", "clock"]
+    with (out / "results_scored.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols); w.writeheader(); w.writerows(scored)
+    hit = [x for x in scored if x["detected"] == "1"]
+    print(f"{len(scored)} trials, {len(hit)} confirmed, {len(scored) - len(hit)} missed\n")
     print(f"{'spot':5} {'n':>2} {'true m':>6} {'mean m':>7} {'err m':>7} {'err %':>6} {'allowed':>7} {'dist':>5} "
           f"{'bear err':>8} {'bear':>5}")
-    summary, spots = [], sorted({r["spot"] for r in rows}, key=lambda s: (int(s[:-1]), s[-1]))
-    for s in spots:
-        g = [r for r in hit if r["spot"] == s]
+    summary = []
+    for s in sorted({x["spot"] for x in scored}, key=lambda s: (int(s[:-1]), "LCR".index(s[-1]))):
+        g = [x for x in hit if x["spot"] == s]
         if not g:
             print(f"{s:5}  0  (no confirmed trials)"); continue
-        d = float(g[0]["true_dist_front_m"])
-        me = statistics.mean(float(r["dist_err_m"]) for r in g)
-        be = statistics.mean(float(r["bearing_err_deg"]) for r in g)
-        dp = all(r["dist_pass"] == "1" for r in g); bp = all(r["bearing_pass"] == "1" for r in g)
-        print(f"{s:5} {len(g):>2} {d:>6g} {d + me:>7.2f} {me:>+7.2f} {me / d * 100:>+6.1f} {allowed_m(d):>7.2f} "
-              f"{'PASS' if dp else 'FAIL':>5} {be:>+8.2f} {'PASS' if bp else 'FAIL':>5}")
-        summary.append(dict(spot=s, n=len(g), true_dist_front_m=d, mean_reported_m=round(d + me, 3),
-                            mean_err_m=round(me, 3), mean_err_pct=round(me / d * 100, 1),
-                            allowed_m=allowed_m(d), dist_pass=int(dp), mean_bearing_err_deg=round(be, 2),
-                            bearing_pass=int(bp)))
+        tl = g[0]["true_dist_m"]; me = statistics.mean(x["dist_err_m"] for x in g)
+        be = statistics.mean(x["bearing_err_deg"] for x in g)
+        dp, bp = sum(x["dist_pass"] for x in g), sum(x["bearing_pass"] for x in g)
+        print(f"{s:5} {len(g):>2} {tl:>6.2f} {tl + me:>7.2f} {me:>+7.2f} {me / tl * 100:>+6.1f} {allowed_m(tl):>7.2f} "
+              f"{dp}/{len(g):<3} {be:>+8.2f} {bp}/{len(g)}")
+        summary.append(dict(spot=s, n=len(g), true_dist_m=tl, mean_reported_m=round(tl + me, 3),
+                            mean_err_m=round(me, 3), mean_err_pct=round(me / tl * 100, 1),
+                            sd_err_m=round(statistics.pstdev([x["dist_err_m"] for x in g]), 3),
+                            allowed_m=round(allowed_m(tl), 3), dist_pass_n=dp,
+                            mean_bearing_err_deg=round(be, 2), bearing_pass_n=bp))
     if hit:
-        dpass = sum(r["dist_pass"] == "1" for r in hit); bpass = sum(r["bearing_pass"] == "1" for r in hit)
-        abe = [abs(float(r["bearing_err_deg"])) for r in hit]
-        print(f"\ndistance: {dpass}/{len(hit)} trials within F5 | bearing: {bpass}/{len(hit)} within 2.5 deg "
-              f"(mean |err| {statistics.mean(abe):.2f}, max {max(abe):.2f})")
+        dpass = sum(x["dist_pass"] for x in hit); bpass = sum(x["bearing_pass"] for x in hit)
+        abe = [abs(x["bearing_err_deg"]) for x in hit]; ape = [abs(x["dist_err_pct"]) for x in hit]
+        print(f"\ndistance: {dpass}/{len(hit)} trials within F5 (mean |err| {statistics.mean(ape):.1f}%, max {max(ape):.1f}%)"
+              f" | bearing: {bpass}/{len(hit)} within 2.5 deg (mean |err| {statistics.mean(abe):.2f}, max {max(abe):.2f})")
     with (out / "summary.csv").open("w", newline="") as f:
         if summary:
             w = csv.DictWriter(f, fieldnames=list(summary[0])); w.writeheader(); w.writerows(summary)
-    print(f"summary in {out / 'summary.csv'}")
+    print(f"per trial: {out / 'results_scored.csv'}\nper spot:  {out / 'summary.csv'}")
 
 
 def main():
