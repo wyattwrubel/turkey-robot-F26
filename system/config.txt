@@ -50,4 +50,4 @@ otg_mode=1
 dtoverlay=dwc2,dr_mode=host
 
 [all]
-dtparam=pciex1_gen=2
+dtparam=pciex1_gen=3

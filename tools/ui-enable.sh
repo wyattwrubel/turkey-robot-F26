@@ -31,7 +31,7 @@
 # Which robot: $ROBOT_SSH if set, else the first of these that answers:
 #   turkeybot, turkeybot-ap, turkeybot-wifi (SSH aliases), turkeysquad@192.168.10.2,
 #   turkeysquad@10.42.0.1, turkeysquad@ME450TurkeySquad.local
-# Wireless (the Expo): join the robot's own Wi-Fi "TurkeySquad" (ask Wyatt for the password);
+# Wireless (the Expo): join the robot's own Wi-Fi "TurkeySquad" (password in the team operating guide);
 #   the Pi is 10.42.0.1 there, and the UI is http://10.42.0.1:8000.
 set -u
 
