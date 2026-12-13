@@ -15,7 +15,9 @@ exists (undistort the box's bottom-center, then atan), else a pinhole model
 from config.HFOV_DEG. W26 used a linear map across an assumed 102 deg, which is
 up to ~6 deg off at the edges against F5's 2.5 deg.
 
-Range here is the camera-only fallback: d = fy * TURKEY_HEIGHT_M / box_height_px.
+Range here is the camera-only fallback: d = fy * TURKEY_HEIGHT_M / (box_height_px - BOX_PAD_PX).
+BOX_PAD_PX (12-13) is the model's box slack: boxes run a few pixels taller than the object, which
+is nothing up close and ~18% at 7 m for the 1 ft decoy (Vision/config.py).
 It is labeled range_source "camera" and gets replaced by the LiDAR range along
 the bearing once the Hokuyo is on the robot.
 """
@@ -64,7 +66,7 @@ class CameraModel:
 
     def range_from_height(self, box_h_px, height_m=None):
         h = height_m or config.TURKEY_HEIGHT_M
-        return self.fy * h / max(box_h_px, 1.0)
+        return self.fy * h / max(box_h_px - config.BOX_PAD_PX, 1.0)
 
     def locate(self, box):
         """box x1, y1, x2, y2 -> (x_cam, y_cam, bearing_rad, range_m)."""

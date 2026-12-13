@@ -10,7 +10,7 @@
 #                          "drive" confirmation was removed 12-12 (his call), so have someone at
 #                          the robot and the E-STOP ready before you run it.
 #   ui-enable --decoy      testing on the team's 1 ft turkey decoy: range math assumes the decoy's
-#                          height (VISION_TURKEY_HEIGHT_M=0.36, details in Vision/config.py) instead
+#                          height (VISION_TURKEY_HEIGHT_M=0.349, fitted 12-13; Vision/config.py) instead
 #                          of a real turkey's 0.75 m (the default since 12-12). Combines with --model.
 #   ui-enable --model v2   detection model: v1 = f26_turkey_v1 (best on the decoy, DR2's model),
 #                          v2 = f26_turkey_v2 (adds people + other birds), v3 = f26_turkey_v3
@@ -69,8 +69,8 @@ esac
 # Decoy tests (12-12, his ask): the camera's distance math uses the decoy's height, not a turkey's.
 RANGE_NAME="real turkey (0.75 m)"
 if [ "$DECOY" = 1 ]; then
-  MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.36"
-  RANGE_NAME="DECOY (0.36 m)"
+  MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.349"
+  RANGE_NAME="DECOY (0.349 m, box pad 4.5 px)"
 fi
 
 # No typed confirmation since 12-12 (his call); just the reminder.

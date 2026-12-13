@@ -550,7 +550,7 @@ def check_lidar_view():
           and "f26_turkey_'\"$MODEL\"'.hef" not in sh and "Sandbox/hef/'\"$HEF_NAME\"'" in sh)
     check("ui-enable: no typed 'drive' prompt (12-12); --decoy sets the decoy's range height",
           'Type "drive"' not in sh and "read -r" not in sh
-          and 'MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.36"' in sh)
+          and 'MODEL_ENV="$MODEL_ENV VISION_TURKEY_HEIGHT_M=0.349"' in sh)
 
 
 def check_camera_keepalive():
