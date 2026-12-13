@@ -8,7 +8,11 @@ frames, only numbers (S4). One file per run per log, in test-logs/ at the repo r
                                     called a turkey), F1 pixel size: one row per object per frame
                                     (raw turkey boxes, confirmed turkeys, people), joined to
                                     vision_frames by the frame column
-  lidar_<date>_<time>.csv           S1/F6 (clearance, speed vs obstacle distance): one row per scan
+  lidar_<date>_<time>.csv           S1/F6 (clearance, speed vs obstacle distance): one row per scan.
+                                    Its mode column is the DRIVETRAIN's view: "auto" = the LiDAR guard
+                                    applies, "manual" = an operator command is bypassing it. It reads
+                                    "auto" from startup until the first manual drive command, even
+                                    while the UI shows MANUAL (the guard is on then; nothing drives).
   battery_<date>_<time>.csv         D1 (60 min on one charge): drivetrain battery volts every 5 s
 
 Every row starts with two clocks:
